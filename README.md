@@ -54,7 +54,7 @@ Record what you cooked and what you spent. The planner keeps track so you don't 
 
 ## Supported stores
 
-**Denmark:** Netto, Meny, Lidl, REMA 1000, Foetex, Bilka, Spar, Kvickly, 365discount
+**Denmark:** Netto, Meny, Lidl, REMA 1000, Foetex, Bilka, Spar, Kvickly, SuperBrugsen, 365discount
 
 **Norway:** REMA 1000, KIWI, Meny, Coop Prix, Extra, Bunnpris, Obs, Spar, Joker
 

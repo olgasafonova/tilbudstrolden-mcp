@@ -50,6 +50,12 @@ describe("getLocale", () => {
     expect(dk.foetex).toBe(dk.føtex);
     expect(dk.rema).toBe(dk["rema 1000"]);
   });
+
+  it("maps SuperBrugsen to its own dealer, separate from Kvickly", () => {
+    const dk = getLocale("DK").knownStores;
+    expect(dk.superbrugsen).toBe("0b1e8");
+    expect(dk.superbrugsen).not.toBe(dk.kvickly);
+  });
 });
 
 describe("isValidCountry", () => {
