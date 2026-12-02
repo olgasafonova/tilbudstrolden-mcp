@@ -205,6 +205,7 @@ const dk: Locale = {
     bilka: "93f13",
     spar: "88ddE",
     kvickly: "c1edq",
+    superbrugsen: "0b1e8",
     "365discount": "DWZE1w",
     "365": "DWZE1w",
   },
