@@ -14,7 +14,6 @@ import {
   expandSearchTerms,
   findBestDeal,
   findExcludedTag,
-  findOptimalWeek,
   isModifierPosition,
   SCORE,
   type ScoredIngredient,
@@ -22,6 +21,7 @@ import {
   scoreDealMatchCtx,
 } from "./scoring.js";
 import type { Ingredient } from "./store.js";
+import { findOptimalWeek } from "./week-planner.js";
 
 function assertNotNull<T>(value: T | null, message = "Expected non-null"): asserts value is T {
   if (value === null) {
@@ -218,129 +218,103 @@ describe("Synonym expansion", () => {
 describe("Scoring with locale", () => {
   const preferredStores = new Set(["TestStore"]);
 
-  describe("Danish processed/raw detection", () => {
-    const dk = getLocale("DK");
-
-    it("penalizes Danish processed meat terms", () => {
-      const offer = makeOffer({ heading: "Røget laks" });
-      const ing = makeIngredient({ name: "Laks", category: "meat", searchTerms: ["laks"] });
-      const score = scoreDealMatchCtx(offer, ing, "laks", buildMatchContext(preferredStores, dk));
-      // "røget" is a processed indicator -> penalty
-      const baseScore = scoreDealMatchCtx(
-        makeOffer({ heading: "Laks filet" }),
-        ing,
-        "laks",
-        buildMatchContext(preferredStores, dk),
-      );
-      expect(score).toBeLessThan(baseScore);
-    });
-
-    it("gives raw bonus for Danish raw terms", () => {
-      const offer = makeOffer({ heading: "Fersk kyllingebryst" });
-      const ing = makeIngredient({ name: "Kylling", category: "meat", searchTerms: ["kylling"] });
+  describe("Processed/raw detection per locale", () => {
+    it.each([
+      {
+        language: "Danish",
+        country: "DK",
+        currency: "DKK",
+        processed: "Røget laks",
+        plain: "Laks filet",
+        name: "Laks",
+      },
+      {
+        language: "Norwegian",
+        country: "NO",
+        currency: "NOK",
+        processed: "Røkt laks",
+        plain: "Laks filet",
+        name: "Laks",
+      },
+      {
+        language: "Swedish",
+        country: "SE",
+        currency: "SEK",
+        processed: "Rökt lax",
+        plain: "Lax filé",
+        name: "Lax",
+      },
+      {
+        language: "Finnish",
+        country: "FI",
+        currency: "EUR",
+        processed: "Savustettu lohi",
+        plain: "Lohi filee",
+        name: "Lohi",
+      },
+    ] as const)("penalizes $language processed meat terms", (c) => {
+      const ctx = buildMatchContext(preferredStores, getLocale(c.country));
+      const term = c.name.toLowerCase();
+      const ing = makeIngredient({ name: c.name, category: "meat", searchTerms: [term] });
       const score = scoreDealMatchCtx(
-        offer,
+        makeOffer({ heading: c.processed, currency: c.currency }),
         ing,
-        "kylling",
-        buildMatchContext(preferredStores, dk),
+        term,
+        ctx,
       );
-      expect(score).toBeGreaterThan(SCORE.BASE);
-    });
-  });
-
-  describe("Norwegian processed/raw detection", () => {
-    const no = getLocale("NO");
-
-    it("penalizes Norwegian processed meat terms", () => {
-      const offer = makeOffer({ heading: "Røkt laks", currency: "NOK" });
-      const ing = makeIngredient({ name: "Laks", category: "meat", searchTerms: ["laks"] });
-      const score = scoreDealMatchCtx(offer, ing, "laks", buildMatchContext(preferredStores, no));
+      // The smoked heading carries a processed indicator -> penalty
       const baseScore = scoreDealMatchCtx(
-        makeOffer({ heading: "Laks filet", currency: "NOK" }),
+        makeOffer({ heading: c.plain, currency: c.currency }),
         ing,
-        "laks",
-        buildMatchContext(preferredStores, no),
+        term,
+        ctx,
       );
       expect(score).toBeLessThan(baseScore);
     });
 
-    it("gives raw bonus for Norwegian raw terms", () => {
-      const offer = makeOffer({ heading: "Fersk kyllingbryst", currency: "NOK" });
-      const ing = makeIngredient({ name: "Kylling", category: "meat", searchTerms: ["kylling"] });
-      const score = scoreDealMatchCtx(
-        offer,
-        ing,
-        "kylling",
-        buildMatchContext(preferredStores, no),
-      );
-      expect(score).toBeGreaterThan(SCORE.BASE);
-    });
-  });
-
-  describe("Swedish processed/raw detection", () => {
-    const se = getLocale("SE");
-
-    it("penalizes Swedish processed meat terms", () => {
-      const offer = makeOffer({ heading: "Rökt lax", currency: "SEK" });
-      const ing = makeIngredient({ name: "Lax", category: "meat", searchTerms: ["lax"] });
-      const score = scoreDealMatchCtx(offer, ing, "lax", buildMatchContext(preferredStores, se));
-      const baseScore = scoreDealMatchCtx(
-        makeOffer({ heading: "Lax filé", currency: "SEK" }),
-        ing,
-        "lax",
-        buildMatchContext(preferredStores, se),
-      );
-      expect(score).toBeLessThan(baseScore);
-    });
-
-    it("gives raw bonus for Swedish raw terms", () => {
-      const offer = makeOffer({ heading: "Färsk kycklingbröst", currency: "SEK" });
-      const ing = makeIngredient({ name: "Kyckling", category: "meat", searchTerms: ["kyckling"] });
-      const score = scoreDealMatchCtx(
-        offer,
-        ing,
-        "kyckling",
-        buildMatchContext(preferredStores, se),
-      );
-      expect(score).toBeGreaterThan(SCORE.BASE);
-    });
-  });
-
-  describe("Finnish processed/raw detection", () => {
-    const fi = getLocale("FI");
-
-    it("penalizes Finnish processed meat terms", () => {
-      const offer = makeOffer({ heading: "Savustettu lohi", currency: "EUR" });
-      const ing = makeIngredient({ name: "Lohi", category: "meat", searchTerms: ["lohi"] });
-      const score = scoreDealMatchCtx(offer, ing, "lohi", buildMatchContext(preferredStores, fi));
-      const baseScore = scoreDealMatchCtx(
-        makeOffer({ heading: "Lohi filee", currency: "EUR" }),
-        ing,
-        "lohi",
-        buildMatchContext(preferredStores, fi),
-      );
-      expect(score).toBeLessThan(baseScore);
-    });
-
-    it("gives raw bonus for Finnish raw terms", () => {
-      const offer = makeOffer({ heading: "Tuore kananrinta", currency: "EUR" });
-      const ing = makeIngredient({ name: "Kana", category: "meat", searchTerms: ["kana"] });
-      const score = scoreDealMatchCtx(offer, ing, "kana", buildMatchContext(preferredStores, fi));
-      expect(score).toBeGreaterThan(SCORE.BASE);
-    });
-
-    it("gives raw bonus for jauheliha (ground meat)", () => {
-      const offer = makeOffer({ heading: "Atria jauheliha 400 g", currency: "EUR" });
-      const ing = makeIngredient({
+    it.each([
+      {
+        label: "Danish raw terms",
+        country: "DK",
+        currency: "DKK",
+        heading: "Fersk kyllingebryst",
+        name: "Kylling",
+      },
+      {
+        label: "Norwegian raw terms",
+        country: "NO",
+        currency: "NOK",
+        heading: "Fersk kyllingbryst",
+        name: "Kylling",
+      },
+      {
+        label: "Swedish raw terms",
+        country: "SE",
+        currency: "SEK",
+        heading: "Färsk kycklingbröst",
+        name: "Kyckling",
+      },
+      {
+        label: "Finnish raw terms",
+        country: "FI",
+        currency: "EUR",
+        heading: "Tuore kananrinta",
+        name: "Kana",
+      },
+      {
+        label: "jauheliha (ground meat)",
+        country: "FI",
+        currency: "EUR",
+        heading: "Atria jauheliha 400 g",
         name: "Jauheliha",
-        category: "meat",
-        searchTerms: ["jauheliha"],
-      });
+      },
+    ] as const)("gives raw bonus for $label", (c) => {
+      const term = c.name.toLowerCase();
       const score = scoreDealMatchCtx(
-        offer,
-        ing,
-        "jauheliha",
-        buildMatchContext(preferredStores, fi),
+        makeOffer({ heading: c.heading, currency: c.currency }),
+        makeIngredient({ name: c.name, category: "meat", searchTerms: [term] }),
+        term,
+        buildMatchContext(preferredStores, getLocale(c.country)),
       );
       expect(score).toBeGreaterThan(SCORE.BASE);
     });
@@ -519,48 +493,38 @@ describe("Dietary exclusions per locale", () => {
 // ============================================================
 
 describe("findBestDeal with locale", () => {
-  it("uses Norwegian synonyms to expand search", () => {
-    const no = getLocale("NO");
-    const dealMap = new Map<string, Offer[]>([
-      [
-        "grisekjøtt",
-        [makeOffer({ id: "no-1", heading: "Grisekjøtt kvernet", price: 60, currency: "NOK" })],
-      ],
-    ]);
-    const ing = { name: "Svinekjøtt", searchTerms: ["svinekjøtt"], category: "meat" };
-    const result = findBestDeal(ing, dealMap, new Set(), no);
-    // "svinekjøtt" should expand to include "grisekjøtt" via NO synonyms
+  // The recipe term is not in the deal map; the locale's synonym for it is.
+  it.each([
+    {
+      language: "Norwegian",
+      country: "NO",
+      term: "svinekjøtt",
+      name: "Svinekjøtt",
+      synonym: "grisekjøtt",
+      offer: { id: "no-1", heading: "Grisekjøtt kvernet", price: 60, currency: "NOK" },
+    },
+    {
+      language: "Swedish",
+      country: "SE",
+      term: "fläskkött",
+      name: "Fläskkött",
+      synonym: "griskött",
+      offer: { id: "se-1", heading: "Griskött malet", price: 70, currency: "SEK" },
+    },
+    {
+      language: "Finnish",
+      country: "FI",
+      term: "kana",
+      name: "Kana",
+      synonym: "broileri",
+      offer: { id: "fi-1", heading: "Broileri fileepalat", price: 5.5, currency: "EUR" },
+    },
+  ] as const)("uses $language synonyms to expand search", (c) => {
+    const dealMap = new Map<string, Offer[]>([[c.synonym, [makeOffer(c.offer)]]]);
+    const ing = { name: c.name, searchTerms: [c.term], category: "meat" };
+    const result = findBestDeal(ing, dealMap, new Set(), getLocale(c.country));
     expect(result.best).not.toBeNull();
-    expect(result.best?.id).toBe("no-1");
-  });
-
-  it("uses Swedish synonyms to expand search", () => {
-    const se = getLocale("SE");
-    const dealMap = new Map<string, Offer[]>([
-      [
-        "griskött",
-        [makeOffer({ id: "se-1", heading: "Griskött malet", price: 70, currency: "SEK" })],
-      ],
-    ]);
-    const ing = { name: "Fläskkött", searchTerms: ["fläskkött"], category: "meat" };
-    const result = findBestDeal(ing, dealMap, new Set(), se);
-    expect(result.best).not.toBeNull();
-    expect(result.best?.id).toBe("se-1");
-  });
-
-  it("uses Finnish synonyms to expand search", () => {
-    const fi = getLocale("FI");
-    const dealMap = new Map<string, Offer[]>([
-      [
-        "broileri",
-        [makeOffer({ id: "fi-1", heading: "Broileri fileepalat", price: 5.5, currency: "EUR" })],
-      ],
-    ]);
-    const ing = { name: "Kana", searchTerms: ["kana"], category: "meat" };
-    const result = findBestDeal(ing, dealMap, new Set(), fi);
-    // "kana" should expand to include "broileri" via FI synonyms
-    expect(result.best).not.toBeNull();
-    expect(result.best?.id).toBe("fi-1");
+    expect(result.best?.id).toBe(c.offer.id);
   });
 
   it("Finnish offer preserves EUR currency end-to-end", () => {
@@ -727,17 +691,39 @@ describe("Meal plan optimization across locales", () => {
       expect(plan.recipes.every((r) => r.name !== "Veggie Soup with Bacon")).toBe(true);
     });
 
-    it("works with Norwegian ingredient tags", () => {
-      const no = getLocale("NO");
+    it.each([
+      {
+        language: "Norwegian",
+        country: "NO",
+        name: "Ertestuing med Bacon",
+        hiddenPork: "bacon",
+        estimatedCost: 55,
+      },
+      {
+        language: "Swedish",
+        country: "SE",
+        name: "Ärtsoppa med Fläsk",
+        hiddenPork: "fläsk",
+        estimatedCost: 55,
+      },
+      {
+        language: "Finnish",
+        country: "FI",
+        name: "Hernekeitto pekonilla",
+        hiddenPork: "pekoni",
+        estimatedCost: 6,
+      },
+    ] as const)("works with $language ingredient tags", (c) => {
+      const locale = getLocale(c.country);
       const recipes = [
-        ...makeRecipeSet(no),
+        ...makeRecipeSet(locale),
         makeScoredRecipe({
-          name: "Ertestuing med Bacon",
+          name: c.name,
           proteinType: "vegetarian",
           cuisineType: "other",
           complexity: "medium",
-          estimatedCost: 55,
-          ingredients: [makeScoredIngredient({ name: "bacon", category: "meat" })],
+          estimatedCost: c.estimatedCost,
+          ingredients: [makeScoredIngredient({ name: c.hiddenPork, category: "meat" })],
         }),
       ];
       const plan = findOptimalWeek(recipes, 5, {
@@ -745,58 +731,10 @@ describe("Meal plan optimization across locales", () => {
         maxPerCuisine: 2,
         maxSlowDays: 1,
         excludeProteins: ["pork"],
-        ingredientTags: no.ingredientTags,
+        ingredientTags: locale.ingredientTags,
       });
       assertNotNull(plan);
-      expect(plan.recipes.every((r) => r.name !== "Ertestuing med Bacon")).toBe(true);
-    });
-
-    it("works with Swedish ingredient tags", () => {
-      const se = getLocale("SE");
-      const recipes = [
-        ...makeRecipeSet(se),
-        makeScoredRecipe({
-          name: "Ärtsoppa med Fläsk",
-          proteinType: "vegetarian",
-          cuisineType: "other",
-          complexity: "medium",
-          estimatedCost: 55,
-          ingredients: [makeScoredIngredient({ name: "fläsk", category: "meat" })],
-        }),
-      ];
-      const plan = findOptimalWeek(recipes, 5, {
-        maxPerProtein: 2,
-        maxPerCuisine: 2,
-        maxSlowDays: 1,
-        excludeProteins: ["pork"],
-        ingredientTags: se.ingredientTags,
-      });
-      assertNotNull(plan);
-      expect(plan.recipes.every((r) => r.name !== "Ärtsoppa med Fläsk")).toBe(true);
-    });
-
-    it("works with Finnish ingredient tags", () => {
-      const fi = getLocale("FI");
-      const recipes = [
-        ...makeRecipeSet(fi),
-        makeScoredRecipe({
-          name: "Hernekeitto pekonilla",
-          proteinType: "vegetarian",
-          cuisineType: "other",
-          complexity: "medium",
-          estimatedCost: 6,
-          ingredients: [makeScoredIngredient({ name: "pekoni", category: "meat" })],
-        }),
-      ];
-      const plan = findOptimalWeek(recipes, 5, {
-        maxPerProtein: 2,
-        maxPerCuisine: 2,
-        maxSlowDays: 1,
-        excludeProteins: ["pork"],
-        ingredientTags: fi.ingredientTags,
-      });
-      assertNotNull(plan);
-      expect(plan.recipes.every((r) => r.name !== "Hernekeitto pekonilla")).toBe(true);
+      expect(plan.recipes.every((r) => r.name !== c.name)).toBe(true);
     });
   });
 

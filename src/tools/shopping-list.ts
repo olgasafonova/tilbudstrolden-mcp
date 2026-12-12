@@ -5,12 +5,11 @@ import {
   aggregateQuantities,
   computeShoppingCost,
   computeShoppingCostFromTotal,
-  expandSearchTerms,
-  findBestDeal,
   formatQuantity,
-  parseQuantity,
   roundShare,
-} from "../scoring.js";
+  scaledQuantity,
+} from "../quantity.js";
+import { expandSearchTerms, findBestDeal } from "../scoring.js";
 import * as store from "../store.js";
 import { daysUntilExpiry, expiryTag, resolveStoreScope } from "./shared.js";
 
@@ -80,6 +79,10 @@ function collectIngredients(
   return allIngredients;
 }
 
+function formatTotal(total: { totalAmount: number; unit: string }): string {
+  return formatQuantity({ amount: total.totalAmount, unit: total.unit });
+}
+
 /** Build human-readable display quantity, aggregating across recipes */
 function buildDisplayQuantity(
   ing: AggregatedIngredient,
@@ -91,15 +94,14 @@ function buildDisplayQuantity(
   if (ing.contributions.length > 1 && aggregated) {
     const perRecipe = ing.contributions
       .map((c) => {
-        const p = parseQuantity(c.quantity);
-        if (!p) return c.quantity;
-        const scale = c.recipeServings > 0 ? householdSize / c.recipeServings : 1;
-        return formatQuantity(roundShare(p.amount * scale, p.unit), p.unit);
+        const share = scaledQuantity({ ...c, householdSize });
+        if (!share) return c.quantity;
+        return formatQuantity({ amount: roundShare(share), unit: share.unit });
       })
       .join(" + ");
-    displayQty = `${perRecipe} = ${formatQuantity(aggregated.totalAmount, aggregated.unit)}`;
+    displayQty = `${perRecipe} = ${formatTotal(aggregated)}`;
   } else if (aggregated) {
-    displayQty = formatQuantity(aggregated.totalAmount, aggregated.unit);
+    displayQty = formatTotal(aggregated);
   } else {
     displayQty = ing.contributions.map((c) => c.quantity).join(" + ");
   }
@@ -123,15 +125,10 @@ function formatIngredientDeal(
   const expiry = expiryTag(best.validUntil);
 
   let shopping = aggregated
-    ? computeShoppingCostFromTotal(best, aggregated.totalAmount, aggregated.unit)
+    ? computeShoppingCostFromTotal(best, { amount: aggregated.totalAmount, unit: aggregated.unit })
     : null;
   if (!shopping) {
-    shopping = computeShoppingCost(
-      best,
-      ing.contributions[0].quantity,
-      ing.contributions[0].recipeServings,
-      householdSize,
-    );
+    shopping = computeShoppingCost(best, { ...ing.contributions[0], householdSize });
   }
 
   if (shopping) {
@@ -141,10 +138,10 @@ function formatIngredientDeal(
         : `${shopping.pricePerPack} ${currencySymbol}`;
     const leftoverInfo =
       shopping.leftover > 0
-        ? ` (${formatQuantity(shopping.leftover, shopping.unitNeeded)} leftover)`
+        ? ` (${formatQuantity({ amount: shopping.leftover, unit: shopping.unitNeeded })} leftover)`
         : "";
     return {
-      line: `${ing.name}: need ${displayQty} -> ${packInfo} = ${shopping.totalCost} ${currencySymbol} [${formatQuantity(shopping.packSize, shopping.unitNeeded)}/pack${shopping.unitPrice ? `, ${shopping.unitPrice}` : ""}]${leftoverInfo} -- ${best.heading} @ ${storeName} until ${validTo}${expiry}${conf}`,
+      line: `${ing.name}: need ${displayQty} -> ${packInfo} = ${shopping.totalCost} ${currencySymbol} [${formatQuantity({ amount: shopping.packSize, unit: shopping.unitNeeded })}/pack${shopping.unitPrice ? `, ${shopping.unitPrice}` : ""}]${leftoverInfo} -- ${best.heading} @ ${storeName} until ${validTo}${expiry}${conf}`,
       cost: shopping.totalCost,
     };
   }
@@ -306,6 +303,28 @@ function addToTally(tally: ShoppingTally, r: IngredientShoppingResult): void {
   }
 }
 
+/** A copy whose lists can grow without touching the original. */
+function copyIngredient(ing: AggregatedIngredient): AggregatedIngredient {
+  return {
+    ...ing,
+    searchTerms: [...ing.searchTerms],
+    contributions: [...ing.contributions],
+    fromRecipes: [...ing.fromRecipes],
+  };
+}
+
+function pushUnique(target: string[], items: string[]): void {
+  for (const item of items) if (!target.includes(item)) target.push(item);
+}
+
+/** Fold a second ingredient that buys the same offer into the one that owns it. */
+function absorbIngredient(owner: AggregatedIngredient, ing: AggregatedIngredient): void {
+  owner.name = `${owner.name} + ${ing.name}`;
+  owner.contributions.push(...ing.contributions);
+  pushUnique(owner.fromRecipes, ing.fromRecipes);
+  pushUnique(owner.searchTerms, ing.searchTerms);
+}
+
 /**
  * Merge ingredients whose best deal is the same offer. Recipes name one product
  * differently ("Kyllingebryst" in one, "Kyllingefilet" in another), and each
@@ -321,21 +340,13 @@ function mergeSharedOffers(
   for (const [key, ing] of allIngredients) {
     const offerId = findBestDeal(ing, ctx.dealMap, ctx.preferredStores, ctx.locale).best?.id;
     const owner = offerId ? byOffer.get(offerId) : undefined;
-    if (!owner) {
-      const copy = {
-        ...ing,
-        searchTerms: [...ing.searchTerms],
-        contributions: [...ing.contributions],
-        fromRecipes: [...ing.fromRecipes],
-      };
-      merged.set(key, copy);
-      if (offerId) byOffer.set(offerId, copy);
+    if (owner) {
+      absorbIngredient(owner, ing);
       continue;
     }
-    owner.name = `${owner.name} + ${ing.name}`;
-    owner.contributions.push(...ing.contributions);
-    for (const r of ing.fromRecipes) if (!owner.fromRecipes.includes(r)) owner.fromRecipes.push(r);
-    for (const t of ing.searchTerms) if (!owner.searchTerms.includes(t)) owner.searchTerms.push(t);
+    const copy = copyIngredient(ing);
+    merged.set(key, copy);
+    if (offerId) byOffer.set(offerId, copy);
   }
   return merged;
 }

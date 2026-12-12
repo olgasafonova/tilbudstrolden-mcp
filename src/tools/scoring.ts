@@ -3,17 +3,17 @@ import { z } from "zod";
 import type { Offer } from "../api.js";
 import { searchDealsBatch } from "../api.js";
 import { getLocale, type Locale } from "../locales.js";
+import { computeIngredientCost } from "../quantity.js";
 import {
   calculateBasketCost,
-  computeIngredientCost,
   type DealCandidate,
   expandSearchTerms,
   findBestDeal,
-  findOptimalWeek,
   type ScoredIngredient,
   type ScoredRecipe,
 } from "../scoring.js";
 import * as store from "../store.js";
+import { findOptimalWeek } from "../week-planner.js";
 import { errorResult, resolveStoreScope } from "./shared.js";
 
 /** Everything a recipe needs to be scored against the current deal map */
@@ -43,7 +43,11 @@ function scoreOneIngredient(
 ): ScoredIngredient {
   const result = findBestDeal(ing, ctx.dealMap, ctx.preferredStoreNames, ctx.locale);
   const cost = result.best
-    ? computeIngredientCost(result.best, ing.quantity, servings, ctx.householdSize)
+    ? computeIngredientCost(result.best, {
+        quantity: ing.quantity,
+        recipeServings: servings,
+        householdSize: ctx.householdSize,
+      })
     : 0;
 
   return {
@@ -116,13 +120,18 @@ function collectSearchTerms(
   return allTerms;
 }
 
-export async function scoreAllRecipes(
-  preferredStoreNames: Set<string>,
-  pantrySet: Set<string>,
-  householdSize: number,
-  locale?: Locale,
-  dealerIds: string[] = [],
-): Promise<ScoreResult> {
+/** What to score against: the household's stores, pantry and size. */
+export interface ScoreRequest {
+  preferredStoreNames: Set<string>;
+  pantrySet: Set<string>;
+  householdSize: number;
+  locale?: Locale;
+  /** Restrict the deal search to these dealers; empty means all. */
+  dealerIds?: string[];
+}
+
+export async function scoreAllRecipes(request: ScoreRequest): Promise<ScoreResult> {
+  const { preferredStoreNames, pantrySet, householdSize, locale, dealerIds = [] } = request;
   const recipes = await store.getRecipes();
   if (recipes.length === 0) return { scored: [], dealMap: new Map() };
 
@@ -296,13 +305,13 @@ async function handleScoreRecipes(args: ScoreRecipesArgs) {
     const scope = resolveStoreScope(household, locale);
 
     const householdSize = household.people.length || household.defaultServings;
-    const { scored } = await scoreAllRecipes(
-      scope.names,
+    const { scored } = await scoreAllRecipes({
+      preferredStoreNames: scope.names,
       pantrySet,
       householdSize,
       locale,
-      scope.dealerIds,
-    );
+      dealerIds: scope.dealerIds,
+    });
 
     const parts = [
       `# Recipe scores (${scored.length} recipes)\n`,
