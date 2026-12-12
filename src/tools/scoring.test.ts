@@ -99,7 +99,11 @@ beforeEach(() => {
 describe("scoreAllRecipes", () => {
   it("short-circuits without hitting the API when there are no recipes", async () => {
     vi.mocked(store.getRecipes).mockResolvedValue([]);
-    const result = await scoreAllRecipes(new Set(), new Set(), 2);
+    const result = await scoreAllRecipes({
+      preferredStoreNames: new Set(),
+      pantrySet: new Set(),
+      householdSize: 2,
+    });
     expect(result.scored).toEqual([]);
     expect(result.dealMap.size).toBe(0);
     expect(api.searchDealsBatch).not.toHaveBeenCalled();
@@ -124,7 +128,12 @@ describe("scoreAllRecipes", () => {
         ],
       }),
     ]);
-    await scoreAllRecipes(new Set(), new Set(), 2, getLocale("DK"));
+    await scoreAllRecipes({
+      preferredStoreNames: new Set(),
+      pantrySet: new Set(),
+      householdSize: 2,
+      locale: getLocale("DK"),
+    });
 
     const [search] = vi.mocked(api.searchDealsBatch).mock.calls[0];
     const terms = search.queries;
@@ -158,7 +167,12 @@ describe("scoreAllRecipes", () => {
     ]);
     vi.mocked(api.searchDealsBatch).mockResolvedValue(new Map([["hakket oksekød", [beefOffer]]]));
 
-    const { scored } = await scoreAllRecipes(new Set(), new Set(["salt"]), 2, getLocale("DK"));
+    const { scored } = await scoreAllRecipes({
+      preferredStoreNames: new Set(),
+      pantrySet: new Set(["salt"]),
+      householdSize: 2,
+      locale: getLocale("DK"),
+    });
 
     expect(vi.mocked(api.searchDealsBatch).mock.calls[0][0].queries).not.toContain("salt");
     expect(scored[0].ingredients.map((i) => i.name)).toEqual(["Hakket oksekød"]);
@@ -170,7 +184,12 @@ describe("scoreAllRecipes", () => {
     vi.mocked(store.getRecipes).mockResolvedValue([beefRecipe()]);
     vi.mocked(api.searchDealsBatch).mockResolvedValue(new Map([["hakket oksekød", [beefOffer]]]));
 
-    const { scored } = await scoreAllRecipes(new Set(), new Set(), 2, getLocale("DK"));
+    const { scored } = await scoreAllRecipes({
+      preferredStoreNames: new Set(),
+      pantrySet: new Set(),
+      householdSize: 2,
+      locale: getLocale("DK"),
+    });
     const ing = scored[0].ingredients[0];
 
     expect(ing.confidence).toBe("high");
@@ -187,7 +206,12 @@ describe("scoreAllRecipes", () => {
     vi.mocked(store.getRecipes).mockResolvedValue([beefRecipe()]);
     vi.mocked(api.searchDealsBatch).mockResolvedValue(new Map());
 
-    const { scored } = await scoreAllRecipes(new Set(), new Set(), 2, getLocale("DK"));
+    const { scored } = await scoreAllRecipes({
+      preferredStoreNames: new Set(),
+      pantrySet: new Set(),
+      householdSize: 2,
+      locale: getLocale("DK"),
+    });
     expect(scored[0].dealCoverage).toBe(0);
     expect(scored[0].estimatedCost).toBe(0);
     expect(scored[0].ingredients[0].bestDeal).toBeNull();
@@ -207,7 +231,12 @@ describe("scoreAllRecipes", () => {
         ],
       }),
     ]);
-    const { scored } = await scoreAllRecipes(new Set(), new Set(["salt"]), 2, getLocale("DK"));
+    const { scored } = await scoreAllRecipes({
+      preferredStoreNames: new Set(),
+      pantrySet: new Set(["salt"]),
+      householdSize: 2,
+      locale: getLocale("DK"),
+    });
     expect(scored[0].dealCoverage).toBe(100);
     expect(scored[0].ingredients).toEqual([]);
   });
@@ -243,7 +272,12 @@ describe("scoreAllRecipes", () => {
       ]),
     );
 
-    const { scored } = await scoreAllRecipes(new Set(), new Set(), 2, getLocale("DK"));
+    const { scored } = await scoreAllRecipes({
+      preferredStoreNames: new Set(),
+      pantrySet: new Set(),
+      householdSize: 2,
+      locale: getLocale("DK"),
+    });
     const ing = scored[0].ingredients[0];
     expect(ing.confidence).toBe("low");
     expect(ing.candidates).toBeDefined();
@@ -258,7 +292,12 @@ describe("scoreAllRecipes", () => {
     ]);
     vi.mocked(api.searchDealsBatch).mockResolvedValue(new Map([["hakket oksekød", [beefOffer]]]));
 
-    const { scored } = await scoreAllRecipes(new Set(), new Set(), 2, getLocale("DK"));
+    const { scored } = await scoreAllRecipes({
+      preferredStoreNames: new Set(),
+      pantrySet: new Set(),
+      householdSize: 2,
+      locale: getLocale("DK"),
+    });
     // Both recipes share the same ingredient, so both are 100% covered and
     // ordering falls through to cost, which is equal — assert coverage instead.
     expect(scored.every((r) => r.dealCoverage === 100)).toBe(true);
@@ -278,7 +317,12 @@ describe("scoreAllRecipes", () => {
       }),
       beefRecipe({ name: "Covered" }),
     ]);
-    const second = await scoreAllRecipes(new Set(), new Set(), 2, getLocale("DK"));
+    const second = await scoreAllRecipes({
+      preferredStoreNames: new Set(),
+      pantrySet: new Set(),
+      householdSize: 2,
+      locale: getLocale("DK"),
+    });
     expect(second.scored.map((r) => r.name)).toEqual(["Covered", "NoDeals"]);
   });
 
@@ -288,7 +332,12 @@ describe("scoreAllRecipes", () => {
       new Map([["hakket oksekød", [makeOffer({ ...beefOffer, store: "Lidl" })]]]),
     );
 
-    const { scored } = await scoreAllRecipes(new Set(["Netto"]), new Set(), 2, getLocale("DK"));
+    const { scored } = await scoreAllRecipes({
+      preferredStoreNames: new Set(["Netto"]),
+      pantrySet: new Set(),
+      householdSize: 2,
+      locale: getLocale("DK"),
+    });
     expect(scored[0].ingredients[0].bestDeal).toBeNull();
     expect(scored[0].dealCoverage).toBe(0);
   });

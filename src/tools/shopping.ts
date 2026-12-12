@@ -1,8 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { getLocale } from "../locales.js";
-import { calculateBasketCost, findOptimalWeek } from "../scoring.js";
+import { calculateBasketCost } from "../scoring.js";
 import * as store from "../store.js";
+import { findOptimalWeek } from "../week-planner.js";
 import { scoreAllRecipes } from "./scoring.js";
 import { defaultStoresNote, errorResult, resolveStoreScope } from "./shared.js";
 import { buildShoppingList } from "./shopping-list.js";
@@ -94,13 +95,13 @@ async function handlePlanAndShop(args: PlanArgs) {
     const scope = resolveStoreScope(household, locale);
     const householdSize = people ?? (household.people.length || household.defaultServings);
 
-    const { scored, dealMap: cachedDeals } = await scoreAllRecipes(
-      scope.names,
+    const { scored, dealMap: cachedDeals } = await scoreAllRecipes({
+      preferredStoreNames: scope.names,
       pantrySet,
       householdSize,
       locale,
-      scope.dealerIds,
-    );
+      dealerIds: scope.dealerIds,
+    });
 
     if (scored.length < days) {
       return errorResult(
