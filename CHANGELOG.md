@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **SuperBrugsen as a known Danish store** (`superbrugsen`, dealer `0b1e8`). It is a separate Tjek dealer from Kvickly (`c1edq`), so `get_store_offers` and the preferred-stores setting can now take the name instead of a raw dealer ID.
+
 ## [0.5.3] - 2026-09-25
 
 ### Added

@@ -208,8 +208,8 @@ describe("get_store_offers", () => {
 describe("list_stores", () => {
   it("collapses aliases to the longest name by default", async () => {
     const text = textOf(await callTool(stub, "list_stores", {}));
-    // DK has 13 known-store keys mapping to 9 distinct dealer IDs.
-    expect(text).toContain("9 grocery stores:");
+    // DK has 14 known-store keys mapping to 10 distinct dealer IDs.
+    expect(text).toContain("10 grocery stores:");
     // rema / rema 1000 / rema1000 all share one ID; the longest name wins.
     expect(text).toContain("- rema 1000 (id: 11deC)");
     expect(text).not.toContain("- rema (id:");
@@ -226,8 +226,8 @@ describe("list_stores", () => {
       .split("\n")
       .filter((l) => l.startsWith("- "));
     const ids = lines.map((l) => l.match(/\(id: (.+)\)$/)?.[1]);
-    expect(lines).toHaveLength(9);
-    expect(new Set(ids).size).toBe(9);
+    expect(lines).toHaveLength(10);
+    expect(new Set(ids).size).toBe(10);
   });
 
   it("filters by a case-insensitive name fragment", async () => {
