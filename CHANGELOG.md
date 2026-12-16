@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **`search_deals` and `get_store_offers` failed with HTTP 400 for larger limits.** The Tjek API answers 400 `PAGINATION_INVALID_LIMIT` to any `limit` above 100. `search_deals` asks for three times its `limit` to survive filtering, so every call with `limit` 34 or more failed, batch searches included; `get_store_offers` and `deals_this_week` failed above 100. Every request is now clamped to 1..100 (`API_MAX_LIMIT` in `src/api.ts`, which dealer paging now shares). Found independently by @LarsBuur and @mahmoodulhaq1970 in their forks.
+
 ## [0.5.3] - 2026-09-25
 
 ### Added
