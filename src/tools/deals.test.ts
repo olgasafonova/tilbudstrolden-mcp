@@ -8,7 +8,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callTool, createServerStub, type ServerStub, textOf } from "../../test/mcp-harness.js";
+import {
+  callTool,
+  createServerStub,
+  type ServerStub,
+  structuredOf,
+  textOf,
+} from "../../test/mcp-harness.js";
 import type { Dealer, Offer } from "../api.js";
 import type { Household } from "../store.js";
 
@@ -396,5 +402,62 @@ describe("deals_this_week", () => {
     const result = await callTool(stub, "deals_this_week", {});
     expect(result.isError).toBe(true);
     expect(textOf(result)).toBe("Failed to fetch deals: disk error");
+  });
+});
+
+describe("structured output", () => {
+  it("declares an output schema on the three deal listing tools only", () => {
+    const withSchema = [...stub.tools.values()].filter((t) => t.outputSchema).map((t) => t.name);
+    expect(withSchema.sort()).toEqual(["deals_this_week", "get_store_offers", "search_deals"]);
+  });
+
+  it("returns search_deals offers as data next to the unchanged text", async () => {
+    vi.mocked(api.searchDeals).mockResolvedValue([makeOffer()]);
+    const result = await callTool(stub, "search_deals", { query: "oksekød" });
+    expect(textOf(result)).toContain('Found 1 deals for "oksekød"');
+    expect(structuredOf(result)).toEqual({ query: "oksekød", offers: [makeOffer()] });
+  });
+
+  it("normalises missing offer dates to null", async () => {
+    const undated = { ...makeOffer(), validUntil: undefined } as unknown as Offer;
+    vi.mocked(api.searchDeals).mockResolvedValue([undated]);
+    const result = await callTool(stub, "search_deals", { query: "oksekød" });
+    const offers = structuredOf(result).offers as Offer[];
+    expect(offers[0].validUntil).toBeNull();
+  });
+
+  it("names the store in get_store_offers data", async () => {
+    vi.mocked(api.getStoreOffers).mockResolvedValue([makeOffer()]);
+    const result = await callTool(stub, "get_store_offers", { store: "netto" });
+    expect(structuredOf(result)).toEqual({ store: "Netto", offers: [makeOffer()] });
+  });
+
+  it("returns each preferred store's offers, marking the ones that failed", async () => {
+    vi.mocked(store.getHousehold).mockResolvedValue(
+      makeHousehold({
+        stores: [
+          { name: "Netto", dealerId: "n1", priority: 1 },
+          { name: "Føtex", dealerId: "f1", priority: 2 },
+        ],
+      }),
+    );
+    vi.mocked(api.getStoreOffers)
+      .mockResolvedValueOnce([makeOffer()])
+      .mockRejectedValueOnce(new Error("timeout"));
+    const result = await callTool(stub, "deals_this_week", {});
+    expect(textOf(result)).toContain("## Føtex: failed to fetch offers");
+    expect(structuredOf(result)).toEqual({
+      stores: [
+        { name: "Netto", dealerId: "n1", failed: false, offers: [makeOffer()] },
+        { name: "Føtex", dealerId: "f1", failed: true, offers: [] },
+      ],
+    });
+  });
+
+  it("keeps error results text-only", async () => {
+    vi.mocked(api.searchDeals).mockRejectedValue(new Error("upstream 500"));
+    const result = await callTool(stub, "search_deals", { query: "mælk" });
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toBeUndefined();
   });
 });

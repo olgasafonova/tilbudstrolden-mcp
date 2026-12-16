@@ -7,7 +7,13 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { callTool, createServerStub, type ServerStub, textOf } from "../../test/mcp-harness.js";
+import {
+  callTool,
+  createServerStub,
+  type ServerStub,
+  structuredOf,
+  textOf,
+} from "../../test/mcp-harness.js";
 import type { Offer } from "../api.js";
 import { getLocale } from "../locales.js";
 import type { Household, Recipe } from "../store.js";
@@ -502,5 +508,73 @@ describe("score_recipes tool", () => {
 
   it("rejects a non-numeric days argument", async () => {
     await expect(callTool(stub, "score_recipes", { days: "seven" })).rejects.toThrow();
+  });
+});
+
+describe("score_recipes structured output", () => {
+  const twoDinners = () => [
+    beefRecipe({ name: "A", proteinType: "beef", cuisineType: "italian" }),
+    beefRecipe({ name: "B", proteinType: "chicken", cuisineType: "asian" }),
+  ];
+
+  it("declares an output schema", () => {
+    expect(stub.tools.get("score_recipes")?.outputSchema).toBeDefined();
+  });
+
+  it("returns the scored recipes as data next to the unchanged text", async () => {
+    vi.mocked(store.getRecipes).mockResolvedValue([beefRecipe()]);
+    vi.mocked(api.searchDealsBatch).mockResolvedValue(new Map([["hakket oksekød", [beefOffer]]]));
+
+    const result = await callTool(stub, "score_recipes", {});
+    expect(textOf(result)).toContain("## Bolognese — 23 DKK (deals on 100% of ingredients)");
+    expect(structuredOf(result)).toMatchObject({
+      currency: "DKK",
+      plan: null,
+      recipes: [
+        {
+          name: "Bolognese",
+          dealCoverage: 100,
+          ingredients: [
+            {
+              name: "Hakket oksekød",
+              confidence: "high",
+              bestDeal: { heading: "Hakket oksekød 8-12%", store: "Netto" },
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("includes the optimized plan when one was found", async () => {
+    vi.mocked(store.getRecipes).mockResolvedValue(twoDinners());
+    vi.mocked(api.searchDealsBatch).mockResolvedValue(new Map([["hakket oksekød", [beefOffer]]]));
+
+    const result = await callTool(stub, "score_recipes", { optimize: true, days: 2 });
+    const plan = structuredOf(result).plan as { days: Array<{ day: number }>; totalCost: number };
+    expect(plan.days.map((d) => d.day)).toEqual([1, 2]);
+    expect(plan.totalCost).toBeGreaterThan(0);
+  });
+
+  it("reports a null plan when the constraints admit none", async () => {
+    vi.mocked(store.getRecipes).mockResolvedValue([
+      beefRecipe({ name: "A", proteinType: "beef" }),
+      beefRecipe({ name: "B", proteinType: "beef" }),
+    ]);
+    const result = await callTool(stub, "score_recipes", {
+      optimize: true,
+      days: 2,
+      maxPerProtein: 1,
+    });
+    expect(textOf(result)).toContain("Could not find a valid combination");
+    expect(structuredOf(result).plan).toBeNull();
+  });
+
+  it("keeps error results text-only", async () => {
+    vi.mocked(store.getRecipes).mockResolvedValue([beefRecipe()]);
+    vi.mocked(api.searchDealsBatch).mockRejectedValue(new Error("upstream 500"));
+    const result = await callTool(stub, "score_recipes", {});
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toBeUndefined();
   });
 });

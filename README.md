@@ -185,6 +185,8 @@ TILBUDSTROLDEN_DATA=/custom/path/to/data.json
 
 ## Tools
 
+Every tool answers in text. Six of them also return the same answer as typed JSON: `search_deals`, `get_store_offers`, `deals_this_week`, `score_recipes`, `generate_shopping_list` and `plan_and_shop` declare an `outputSchema` and return `structuredContent` that matches it, so a client or script can read offers, scores, plan days and shopping list items without parsing the text. The schemas are in [`src/tools/output-schemas.ts`](src/tools/output-schemas.ts).
+
 ### Deals
 | Tool | What it does |
 |------|-------------|

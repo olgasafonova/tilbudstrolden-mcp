@@ -7,7 +7,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callTool, createServerStub, type ServerStub, textOf } from "../../test/mcp-harness.js";
+import {
+  callTool,
+  createServerStub,
+  type ServerStub,
+  structuredOf,
+  textOf,
+} from "../../test/mcp-harness.js";
 import type { Offer } from "../api.js";
 import type { Household, Recipe } from "../store.js";
 
@@ -583,5 +589,104 @@ describe("plan_and_shop", () => {
     const result = await callTool(stub, "plan_and_shop", { days: 2 });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toBe("Failed to plan: disk error");
+  });
+});
+
+describe("structured output", () => {
+  const threeDinners = () => [
+    beefRecipe({ name: "Bolognese" }),
+    beefRecipe({ name: "Kylling", proteinType: "chicken", cuisineType: "asian" }),
+    beefRecipe({ name: "Fisk", proteinType: "fish", cuisineType: "danish" }),
+  ];
+
+  it("declares an output schema on both tools", () => {
+    for (const tool of stub.tools.values()) {
+      expect(tool.outputSchema, `${tool.name} outputSchema`).toBeDefined();
+    }
+  });
+
+  it("returns the shopping list as data next to the unchanged text", async () => {
+    vi.mocked(store.getRecipes).mockResolvedValue([beefRecipe()]);
+    vi.mocked(api.searchDealsBatch).mockResolvedValue(beefDeals());
+    const result = await callTool(stub, "generate_shopping_list", { recipes: ["Bolognese"] });
+
+    expect(textOf(result)).toContain("Shopping list for: Bolognese (2 people)");
+    expect(structuredOf(result)).toMatchObject({
+      status: "ok",
+      availableRecipes: [],
+      shoppingList: {
+        recipes: ["Bolognese"],
+        householdSize: 2,
+        currency: "DKK",
+        estimatedTotal: 45,
+        skippedPantry: [],
+        items: [
+          {
+            name: "Hakket oksekød",
+            category: "meat",
+            fromRecipes: ["Bolognese"],
+            confidence: "high",
+            cost: 45,
+            deal: { heading: "Hakket oksekød 8-12%", price: 45, store: "Netto" },
+            expiringSoon: false,
+          },
+        ],
+      },
+    });
+  });
+
+  it("marks items without a deal as regular price with a null deal", async () => {
+    vi.mocked(store.getRecipes).mockResolvedValue([beefRecipe()]);
+    const result = await callTool(stub, "generate_shopping_list", { recipes: ["Bolognese"] });
+    const list = structuredOf(result).shoppingList as { items: unknown[]; estimatedTotal: number };
+    expect(list.estimatedTotal).toBe(0);
+    expect(list.items).toEqual([expect.objectContaining({ confidence: "none", deal: null })]);
+  });
+
+  it("reports pantry-only lists with no items and the skipped pantry names", async () => {
+    vi.mocked(store.getRecipes).mockResolvedValue([beefRecipe()]);
+    vi.mocked(store.getPantry).mockResolvedValue(["hakket oksekød"]);
+    const result = await callTool(stub, "generate_shopping_list", { recipes: ["Bolognese"] });
+    expect(textOf(result)).toBe("All ingredients are in your pantry. Nothing to buy!");
+    expect(structuredOf(result).shoppingList).toMatchObject({
+      items: [],
+      skippedPantry: ["hakket oksekød"],
+    });
+  });
+
+  it("returns the available recipe names when none match", async () => {
+    vi.mocked(store.getRecipes).mockResolvedValue([beefRecipe()]);
+    const result = await callTool(stub, "generate_shopping_list", { recipes: ["Sushi"] });
+    expect(structuredOf(result)).toEqual({
+      status: "no_matching_recipes",
+      availableRecipes: ["Bolognese"],
+      shoppingList: null,
+    });
+  });
+
+  it("returns the plan and its shopping list as data", async () => {
+    vi.mocked(store.getRecipes).mockResolvedValue(threeDinners());
+    vi.mocked(api.searchDealsBatch).mockResolvedValue(beefDeals());
+    const result = await callTool(stub, "plan_and_shop", { days: 3 });
+
+    expect(textOf(result)).toContain("# 3-day meal plan (2 people)");
+    const data = structuredOf(result);
+    expect(data).toMatchObject({
+      days: 3,
+      householdSize: 2,
+      currency: "DKK",
+      usingDefaultStores: true,
+    });
+    const plan = data.plan as { days: Array<{ day: number; name: string }> };
+    expect(plan.days.map((d) => d.day)).toEqual([1, 2, 3]);
+    expect(plan.days.map((d) => d.name).sort()).toEqual(["Bolognese", "Fisk", "Kylling"]);
+    expect(data.shoppingList).toMatchObject({ householdSize: 2, currency: "DKK" });
+  });
+
+  it("keeps error results text-only", async () => {
+    vi.mocked(store.getRecipes).mockResolvedValue([beefRecipe()]);
+    const result = await callTool(stub, "plan_and_shop", { days: 5 });
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toBeUndefined();
   });
 });

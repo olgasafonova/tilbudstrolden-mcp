@@ -5,7 +5,6 @@ import { searchDealsBatch } from "../api.js";
 import { getLocale, type Locale } from "../locales.js";
 import { computeIngredientCost } from "../quantity.js";
 import {
-  calculateBasketCost,
   type DealCandidate,
   expandSearchTerms,
   findBestDeal,
@@ -14,6 +13,7 @@ import {
 } from "../scoring.js";
 import * as store from "../store.js";
 import { findOptimalWeek } from "../week-planner.js";
+import { type MealPlanOutput, scoreRecipesOutput, toMealPlanOutput } from "./output-schemas.js";
 import { errorResult, resolveStoreScope } from "./shared.js";
 
 /** Everything a recipe needs to be scored against the current deal map */
@@ -256,15 +256,13 @@ interface ScoreRecipesArgs {
   preferCuisines?: Record<string, number>;
 }
 
-/** Render the optimized day-by-day plan, or an explanation of why none was found */
-function formatOptimizedPlan(
+/** The optimized plan for the requested days, or null when the constraints allow none */
+function optimizePlan(
   scored: ScoredRecipe[],
   args: ScoreRecipesArgs,
   locale: Locale,
-): string[] {
-  const { days } = args;
-  const cur = locale.currency;
-  const bestPlan = findOptimalWeek(scored, days, {
+): MealPlanOutput | null {
+  const bestPlan = findOptimalWeek(scored, args.days, {
     maxPerProtein: args.maxPerProtein,
     maxPerCuisine: args.maxPerCuisine,
     maxSlowDays: args.maxSlowDays,
@@ -274,23 +272,25 @@ function formatOptimizedPlan(
     preferCuisines: args.preferCuisines,
     ingredientTags: locale.ingredientTags,
   });
+  return bestPlan ? toMealPlanOutput(bestPlan.recipes) : null;
+}
 
-  if (!bestPlan) {
+/** Render the optimized day-by-day plan, or an explanation of why none was found */
+function formatOptimizedPlan(plan: MealPlanOutput | null, days: number, cur: string): string[] {
+  if (!plan) {
     return [
       "Could not find a valid combination with the variety constraints. Try relaxing maxPerProtein, maxPerCuisine, or maxSlowDays.",
     ];
   }
 
-  const basket = calculateBasketCost(bestPlan.recipes);
-  const lines = [`Total basket: ~${Math.round(basket.totalCost)} ${cur} for ${days} days`];
-  if (basket.sharedSavings > 0) {
-    lines.push(`Shared ingredient savings: ~${Math.round(basket.sharedSavings)} ${cur}`);
+  const lines = [`Total basket: ~${Math.round(plan.totalCost)} ${cur} for ${days} days`];
+  if (plan.sharedSavings > 0) {
+    lines.push(`Shared ingredient savings: ~${Math.round(plan.sharedSavings)} ${cur}`);
   }
-  lines.push(`Unique items to buy: ${basket.uniqueIngredients}\n`);
-  for (let i = 0; i < bestPlan.recipes.length; i++) {
-    const r = bestPlan.recipes[i];
+  lines.push(`Unique items to buy: ${plan.uniqueIngredients}\n`);
+  for (const r of plan.days) {
     lines.push(
-      `Day ${i + 1}: ${r.name} (~${r.estimatedCost} ${cur}) [${r.proteinType}, ${r.cuisineType}, ${r.complexity}]`,
+      `Day ${r.day}: ${r.name} (~${r.estimatedCost} ${cur}) [${r.proteinType}, ${r.cuisineType}, ${r.complexity}]`,
     );
   }
   return lines;
@@ -318,13 +318,16 @@ async function handleScoreRecipes(args: ScoreRecipesArgs) {
       formatScoredRecipes(scored, locale.currency),
     ];
 
-    if (args.optimize && scored.length >= args.days) {
+    const wantsPlan = args.optimize && scored.length >= args.days;
+    const plan = wantsPlan ? optimizePlan(scored, args, locale) : null;
+    if (wantsPlan) {
       parts.push(`\n# Optimized ${args.days}-day plan\n`);
-      parts.push(...formatOptimizedPlan(scored, args, locale));
+      parts.push(...formatOptimizedPlan(plan, args.days, locale.currency));
     }
 
     return {
       content: [{ type: "text" as const, text: parts.join("\n") }],
+      structuredContent: { currency: locale.currency, recipes: scored, plan },
     };
   } catch (err) {
     return errorResult(`Failed to score recipes: ${err instanceof Error ? err.message : err}`);
@@ -384,6 +387,7 @@ export function registerScoringTools(server: McpServer): void {
             'Soft cuisine preferences: {"asian": 3} = prefer at least 3 Asian dishes. Best-effort, won\'t fail if impossible.',
           ),
       },
+      outputSchema: scoreRecipesOutput,
       annotations: { title: "Score Recipes", readOnlyHint: true, openWorldHint: true },
     },
     handleScoreRecipes,
