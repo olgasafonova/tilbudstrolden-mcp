@@ -6,6 +6,12 @@ import type { Locale } from "../locales.js";
 import { getLocale } from "../locales.js";
 import * as store from "../store.js";
 import {
+  dealsThisWeekOutput,
+  searchDealsOutput,
+  storeOffersOutput,
+  toOfferOutput,
+} from "./output-schemas.js";
+import {
   daysUntilExpiry,
   errorResult,
   formatOffer,
@@ -125,6 +131,11 @@ function textResult(text: string) {
   return { content: [{ type: "text" as const, text }] };
 }
 
+/** A text result that also carries structuredContent for tools with an outputSchema */
+function structuredResult(text: string, structuredContent: Record<string, unknown>) {
+  return { ...textResult(text), structuredContent };
+}
+
 async function handleSearchDeals({ query, limit }: { query: string; limit: number }) {
   try {
     const locale = await getActiveLocale();
@@ -133,7 +144,10 @@ async function handleSearchDeals({ query, limit }: { query: string; limit: numbe
       limit,
       country: locale.country,
     });
-    return textResult(`Found ${offers.length} deals for "${query}":\n\n${formatOfferList(offers)}`);
+    return structuredResult(
+      `Found ${offers.length} deals for "${query}":\n\n${formatOfferList(offers)}`,
+      { query, offers: offers.map(toOfferOutput) },
+    );
   } catch (err) {
     return errorResult(`Failed to search deals: ${err instanceof Error ? err.message : err}`);
   }
@@ -146,7 +160,10 @@ async function handleGetStoreOffers({ store: storeName, limit }: { store: string
     const dealerId = knownStores[storeName.trim().toLowerCase()] ?? storeName.trim();
     const offers = await getStoreOffers({ dealerId, limit });
     const name = offers[0]?.store ?? storeName;
-    return textResult(`${offers.length} current offers at ${name}:\n\n${formatOfferList(offers)}`);
+    return structuredResult(
+      `${offers.length} current offers at ${name}:\n\n${formatOfferList(offers)}`,
+      { store: name, offers: offers.map(toOfferOutput) },
+    );
   } catch (err) {
     return errorResult(`Failed to get store offers: ${err instanceof Error ? err.message : err}`);
   }
@@ -203,7 +220,14 @@ async function handleDealsThisWeek({ limit }: { limit: number }) {
       parts.push(...formatStoreSection(result, locale.currency));
     }
 
-    return textResult(parts.join("\n"));
+    return structuredResult(parts.join("\n"), {
+      stores: storeResults.map((r) => ({
+        name: r.store.name,
+        dealerId: r.store.dealerId,
+        failed: r.error,
+        offers: r.offers.map(toOfferOutput),
+      })),
+    });
   } catch (err) {
     return errorResult(`Failed to fetch deals: ${err instanceof Error ? err.message : err}`);
   }
@@ -223,6 +247,7 @@ export function registerDealTools(server: McpServer): void {
           ),
         limit: z.number().optional().default(20).describe("Max results (default 20)"),
       },
+      outputSchema: searchDealsOutput,
       annotations: { title: "Search Deals", readOnlyHint: true, openWorldHint: true },
     },
     handleSearchDeals,
@@ -241,6 +266,7 @@ export function registerDealTools(server: McpServer): void {
           ),
         limit: z.number().optional().default(50).describe("Max results"),
       },
+      outputSchema: storeOffersOutput,
       annotations: { title: "Get Store Offers", readOnlyHint: true, openWorldHint: true },
     },
     handleGetStoreOffers,
@@ -268,6 +294,7 @@ export function registerDealTools(server: McpServer): void {
       inputSchema: {
         limit: z.number().optional().default(30).describe("Max deals per store (default 30)"),
       },
+      outputSchema: dealsThisWeekOutput,
       annotations: { title: "Deals This Week", readOnlyHint: true, openWorldHint: true },
     },
     handleDealsThisWeek,

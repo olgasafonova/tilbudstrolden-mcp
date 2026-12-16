@@ -1,12 +1,17 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { getLocale } from "../locales.js";
-import { calculateBasketCost } from "../scoring.js";
 import * as store from "../store.js";
 import { findOptimalWeek } from "../week-planner.js";
+import {
+  generateShoppingListOutput,
+  type MealPlanOutput,
+  planAndShopOutput,
+  toMealPlanOutput,
+} from "./output-schemas.js";
 import { scoreAllRecipes } from "./scoring.js";
 import { defaultStoresNote, errorResult, resolveStoreScope } from "./shared.js";
-import { buildShoppingList } from "./shopping-list.js";
+import { buildShoppingListResult } from "./shopping-list.js";
 
 interface ShoppingListArgs {
   recipes: string[];
@@ -23,23 +28,34 @@ async function handleGenerateShoppingList({ recipes, people, excludePantry }: Sh
     );
 
     if (selectedRecipes.length === 0) {
-      const available = allRecipes.map((r) => r.name).join(", ");
+      const available = allRecipes.map((r) => r.name);
       return {
         content: [
           {
             type: "text" as const,
-            text: `No matching recipes found. Available: ${available || "none (add recipes first)"}`,
+            text: `No matching recipes found. Available: ${available.join(", ") || "none (add recipes first)"}`,
           },
         ],
+        structuredContent: {
+          status: "no_matching_recipes" as const,
+          availableRecipes: available,
+          shoppingList: null,
+        },
       };
     }
 
     const household = await store.getHousehold();
     const householdSize = people ?? (household.people.length || household.defaultServings);
 
-    const text = await buildShoppingList(selectedRecipes, householdSize, undefined, excludePantry);
+    const { text, data } = await buildShoppingListResult(
+      selectedRecipes,
+      householdSize,
+      undefined,
+      excludePantry,
+    );
     return {
       content: [{ type: "text" as const, text }],
+      structuredContent: { status: "ok" as const, availableRecipes: [], shoppingList: data },
     };
   } catch (err) {
     return errorResult(
@@ -61,24 +77,22 @@ interface PlanArgs {
 
 /** Render the day-by-day plan header, basket estimate, and one line per day */
 function formatMealPlan(
-  bestPlan: NonNullable<ReturnType<typeof findOptimalWeek>>,
+  plan: MealPlanOutput,
   days: number,
   householdSize: number,
   currency: string,
 ): string[] {
   const parts: string[] = [`# ${days}-day meal plan (${householdSize} people)\n`];
 
-  const basket = calculateBasketCost(bestPlan.recipes);
-  parts.push(`Estimated basket: ~${Math.round(basket.totalCost)} ${currency}`);
-  if (basket.sharedSavings > 0) {
-    parts.push(`Shared ingredient savings: ~${Math.round(basket.sharedSavings)} ${currency}`);
+  parts.push(`Estimated basket: ~${Math.round(plan.totalCost)} ${currency}`);
+  if (plan.sharedSavings > 0) {
+    parts.push(`Shared ingredient savings: ~${Math.round(plan.sharedSavings)} ${currency}`);
   }
   parts.push("");
 
-  for (let i = 0; i < bestPlan.recipes.length; i++) {
-    const r = bestPlan.recipes[i];
+  for (const r of plan.days) {
     parts.push(
-      `Day ${i + 1}: ${r.name} (~${Math.round(r.estimatedCost)} ${currency}) [${r.proteinType}, ${r.cuisineType}, ${r.complexity}]`,
+      `Day ${r.day}: ${r.name} (~${Math.round(r.estimatedCost)} ${currency}) [${r.proteinType}, ${r.cuisineType}, ${r.complexity}]`,
     );
   }
 
@@ -125,7 +139,8 @@ async function handlePlanAndShop(args: PlanArgs) {
       );
     }
 
-    const parts = formatMealPlan(bestPlan, days, householdSize, locale.currency);
+    const plan = toMealPlanOutput(bestPlan.recipes);
+    const parts = formatMealPlan(plan, days, householdSize, locale.currency);
     if (scope.usingDefaults) parts.splice(1, 0, `${defaultStoresNote(locale)}\n`);
 
     // Generate shopping list for the planned recipes
@@ -135,10 +150,19 @@ async function handlePlanAndShop(args: PlanArgs) {
     );
 
     parts.push("\n---\n");
-    parts.push(await buildShoppingList(plannedRecipes, householdSize, cachedDeals));
+    const shopping = await buildShoppingListResult(plannedRecipes, householdSize, cachedDeals);
+    parts.push(shopping.text);
 
     return {
       content: [{ type: "text" as const, text: parts.join("\n") }],
+      structuredContent: {
+        days,
+        householdSize,
+        currency: locale.currency,
+        usingDefaultStores: scope.usingDefaults,
+        plan,
+        shoppingList: shopping.data,
+      },
     };
   } catch (err) {
     return errorResult(`Failed to plan: ${err instanceof Error ? err.message : err}`);
@@ -163,6 +187,7 @@ export function registerShoppingTools(server: McpServer): void {
           .default(true)
           .describe("Skip pantry items (default true)"),
       },
+      outputSchema: generateShoppingListOutput,
       annotations: { title: "Generate Shopping List", readOnlyHint: true, openWorldHint: true },
     },
     handleGenerateShoppingList,
@@ -200,6 +225,7 @@ export function registerShoppingTools(server: McpServer): void {
           .optional()
           .describe('Soft cuisine preferences: {"asian": 3} = prefer at least 3 Asian dishes'),
       },
+      outputSchema: planAndShopOutput,
       annotations: { title: "Plan and Shop", readOnlyHint: true, openWorldHint: true },
     },
     handlePlanAndShop,
