@@ -7,7 +7,7 @@
 [![MCP](https://img.shields.io/badge/MCP-compatible-green)](https://modelcontextprotocol.io)
 
 > [!IMPORTANT]
-> **Grocery offers no longer work (22-12-2026).** The offers came from the etilbudsavis.dk API. Its owner, Tjek, now refuses requests from this tool and has confirmed that it doesn't give third-party apps access, open-source projects included. Deal search, recipe scoring, shopping lists and `plan_and_shop` return an error.
+> **Grocery offers no longer work (22-12-2026).** The offers came from the etilbudsavis.dk API. Its owner, Tjek (the company behind eTilbudsavis), started blocking this tool in December 2026 and has confirmed that it doesn't give third-party apps access, open-source projects included. Reinstalling or updating won't help; see [#59](https://github.com/olgasafonova/tilbudstrolden-mcp/issues/59). Deal search, recipe scoring, shopping lists and `plan_and_shop` return an error.
 >
 > Recipes, pantry, household, meal log and spend log still work. The rest of this README describes the tool as it was.
 
@@ -67,7 +67,7 @@ Record what you cooked and what you spent. The planner keeps track so you don't 
 
 **Finland:** S-market, K-Market, K-Supermarket, K-Citymarket, Prisma, Lidl, Tokmanni, Alepa, Sale, Halpahalli, Minimani, Saiturinpörssi
 
-All deal data is fetched via the [etilbudsavis.dk](https://etilbudsavis.dk) (Tjek) API, which serves flyer data for all four countries. Coverage varies; Denmark has the deepest data, followed by Finland, Sweden, and Norway.
+Deal data came from the [etilbudsavis.dk](https://etilbudsavis.dk) (Tjek) API, which has blocked this tool since December 2026. None of these stores return offers now.
 
 ## Quick start
 
@@ -351,12 +351,11 @@ npm test             # run tests (Vitest)
 ## Requirements
 
 - Node.js 18 or later
-- No API keys needed. Deal data is fetched via the [etilbudsavis.dk](https://etilbudsavis.dk) (Tjek) public API, which serves all four Nordic markets.
-- Offers are fetched only when you ask for something, kept in memory for up to three hours, and never written to disk.
+- No API keys needed for recipes, pantry, household, meal log and spend log. Offers need access to the [etilbudsavis.dk](https://etilbudsavis.dk) (Tjek) API, which Tjek doesn't give to third-party apps.
 
 ## Credits
 
-Deal data fetched via the [etilbudsavis.dk](https://etilbudsavis.dk) (Tjek) API.
+Deal data was fetched via the [etilbudsavis.dk](https://etilbudsavis.dk) (Tjek) API.
 
 Starter recipe ingredient lists adapted from [valdemarsro.dk](https://valdemarsro.dk). Uncle Roger recipes from [Nigel Ng's YouTube](https://www.youtube.com/@mrnigelng) ([Egg Fried Rice](https://www.youtube.com/watch?v=SGBP3sG3a9Y), [Adobo](https://www.youtube.com/watch?v=KKpWGnkO3e4)). Bulgogi recipe from [Maangchi](https://www.maangchi.com/recipe/bulgogi). Swedish family recipes from [jarfors.com](https://jarfors.com/recipe) by [Mikael Jarfors](https://www.linkedin.com/in/mikael-jarfors/).
 
