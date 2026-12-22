@@ -347,6 +347,7 @@ npm test             # run tests (Vitest)
 
 - Node.js 18 or later
 - No API keys needed. Deal data is fetched via the [etilbudsavis.dk](https://etilbudsavis.dk) (Tjek) public API, which serves all four Nordic markets.
+- Offers are fetched only when you ask for something, kept in memory for up to three hours, and never written to disk.
 
 ## Credits
 
