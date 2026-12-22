@@ -76,7 +76,8 @@ function listKnownGroceryStores(locale: Locale, query: string | undefined): stri
 type StoreOffersResult = {
   store: { name: string; dealerId: string; priority: number };
   offers: Offer[];
-  error: boolean;
+  /** Why the fetch failed, or null when it worked */
+  error: string | null;
 };
 
 /** The offers expiring within two days, capped at the five most urgent to show. */
@@ -117,7 +118,7 @@ function formatSavings(offers: Offer[], fallbackCurrency: string): string[] {
 /** Render one preferred store's section: expiring-soon flags plus top deals by savings. */
 function formatStoreSection(result: StoreOffersResult, fallbackCurrency: string): string[] {
   const { store: s, offers, error } = result;
-  if (error) return [`## ${s.name}: failed to fetch offers\n`];
+  if (error !== null) return [`## ${s.name}: failed to fetch offers (${error})\n`];
 
   return [
     `## ${s.name} (${offers.length} offers)`,
@@ -192,9 +193,10 @@ async function fetchPreferredStoreOffers(
     stores.map(async (s) => {
       try {
         const offers = await getStoreOffers({ dealerId: s.dealerId, limit });
-        return { store: s, offers, error: false };
-      } catch {
-        return { store: s, offers: [] as Offer[], error: true };
+        return { store: s, offers, error: null };
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
+        return { store: s, offers: [] as Offer[], error };
       }
     }),
   );
@@ -212,6 +214,9 @@ async function handleDealsThisWeek({ limit }: { limit: number }) {
 
     const sorted = household.stores.sort((a, b) => a.priority - b.priority);
     const storeResults = await fetchPreferredStoreOffers(sorted, limit);
+    if (storeResults.every((r) => r.error !== null)) {
+      return errorResult(`Failed to fetch deals: ${storeResults[0].error}`);
+    }
 
     const parts: string[] = [
       `# Deals this week from ${household.stores.length} preferred stores\n`,
@@ -224,7 +229,7 @@ async function handleDealsThisWeek({ limit }: { limit: number }) {
       stores: storeResults.map((r) => ({
         name: r.store.name,
         dealerId: r.store.dealerId,
-        failed: r.error,
+        failed: r.error !== null,
         offers: r.offers.map(toOfferOutput),
       })),
     });

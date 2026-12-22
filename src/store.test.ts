@@ -10,6 +10,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultRecipes } from "./default-recipes.js";
 import * as store from "./store.js";
 
 const ENV = "TILBUDSTROLDEN_DATA";
@@ -175,6 +176,19 @@ describe("store operations built on the lock", () => {
     expect((await store.getRecipes()).length).toBeGreaterThan(0);
     await store.save({ ...EMPTY, household: { ...EMPTY.household, country: "SE" } });
     expect(await store.getRecipes()).toEqual([]);
+  });
+
+  it("keeps the starter recipes when a DK household adds its own recipe first", async () => {
+    const own = {
+      name: "Min egen ret",
+      ingredients: [],
+      servings: 4,
+      complexity: "quick" as const,
+      cuisineType: "danish",
+      proteinType: "chicken",
+    };
+    await store.addRecipe(own);
+    expect(await store.getRecipes()).toEqual([...defaultRecipes, own]);
   });
 
   it("replaces a recipe with the same name, ignoring case", async () => {

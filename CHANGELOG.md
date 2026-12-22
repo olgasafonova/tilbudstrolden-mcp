@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - **`search_deals` and `get_store_offers` failed with HTTP 400 for larger limits.** The Tjek API answers 400 `PAGINATION_INVALID_LIMIT` to any `limit` above 100. `search_deals` asks for three times its `limit` to survive filtering, so every call with `limit` 34 or more failed, batch searches included; `get_store_offers` and `deals_this_week` failed above 100. Every request is now clamped to 1..100 (`API_MAX_LIMIT` in `src/api.ts`, which dealer paging now shares). Found independently by @LarsBuur and @mahmoodulhaq1970 in their forks.
+- **Starter recipes went missing when a new Danish household added its own recipe first.** They were only added when the recipe list was opened while still empty. Adding a recipe now adds them too. Households that already lost them are not changed.
+- **A refused request now says so.** When Tjek answers 401 or 403, the error names Tjek as the one refusing, and says that retrying or reinstalling will not help (#59). `deals_this_week` gives the reason for each store that failed, and returns an error instead of an empty list when every store fails.
 
 ## [0.5.3] - 2026-09-25
 

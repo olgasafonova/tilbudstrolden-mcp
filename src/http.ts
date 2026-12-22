@@ -16,6 +16,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Exponential backoff: 500ms, 1s, 2s... */
 const backoffDelay = (attempt: number) => RETRY_BASE_MS * 2 ** attempt;
 
+/** The API is open to anonymous requests, so 401 and 403 mean this tool itself is refused. */
+const accessRefusedMessage = (status: number) =>
+  `the offer provider, Tjek (etilbudsavis.dk), refuses requests from this tool (${status}). ` +
+  "Retrying or reinstalling will not help.";
+
 /** A failure that retrying cannot fix, such as a 4xx client error. */
 class NonRetryableError extends Error {}
 
@@ -33,6 +38,9 @@ async function attemptFetch<T>(url: string): Promise<FetchAttempt<T>> {
 
   if (res.status === 429 || res.status >= 500) {
     return { retryable: true, error: new Error(`API returned ${res.status}`) };
+  }
+  if (res.status === 401 || res.status === 403) {
+    throw new NonRetryableError(accessRefusedMessage(res.status));
   }
   if (!res.ok) {
     throw new NonRetryableError(`API request failed (${res.status})`);
