@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-22
+
 ### Added
 
 - **SuperBrugsen as a known Danish store** (`superbrugsen`, dealer `0b1e8`). It is a separate Tjek dealer from Kvickly (`c1edq`), so `get_store_offers` and the preferred-stores setting can now take the name instead of a raw dealer ID. Probed against the live etilbudsavis.dk API on 02-12-2026 and again on 22-12-2026: `0b1e8` is listed as SuperBrugsen in Denmark, and both `/offers` and `/offers/search` return its offers.
@@ -12,6 +14,24 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - **`search_deals` and `get_store_offers` failed with HTTP 400 for larger limits.** The Tjek API answers 400 `PAGINATION_INVALID_LIMIT` to any `limit` above 100. `search_deals` asks for three times its `limit` to survive filtering, so every call with `limit` 34 or more failed, batch searches included; `get_store_offers` and `deals_this_week` failed above 100. Every request is now clamped to 1..100 (`API_MAX_LIMIT` in `src/api.ts`, which dealer paging now shares). Found independently by @LarsBuur and @mahmoodulhaq1970 in their forks.
+- **The planner skipped Netto, Lidl and REMA 1000** (#44). Only the first 100 of about 300 Danish dealers were read, and those three were not among them, so their offers were dropped. Every page is now read, and deal searches ask for the household's own stores. With no stores set, the planner uses the known chains for the country and says so.
+- **Shopping list mix-ups** (#44). Ingredients whose best deal is the same offer now share one line, priced once. An ingredient naming a whole cut no longer matches a minced offer. Amounts are rounded, so totals like `138.24000000000004 DKK` are gone.
+- **Packs of 1000 g or 1000 ml and over were priced per gram or millilitre** (#50). 1000 g at 50 kr showed `0.05 kr/g`; it now shows `50.00 kr/kg`.
+- **Failed requests** (#50). An error in one search of a batch could surface as an unrelated `TypeError`; the real error now comes through. 4xx answers other than 429 fail at once instead of being retried.
+
+### Security
+
+- **All 25 Dependabot alerts since 0.5.3 cleared** (#47, #61), 2 of them critical. Lockfile refreshes only, with no new `overrides`.
+
+### Changed
+
+- Every tool has a display title and an explicit `openWorldHint`: true on the 7 tools that call etilbudsavis.dk, false on the 11 that only touch local data (#55).
+- `src/scoring.ts` split into `scoring.ts`, `quantity.ts` and `week-planner.ts` (#62). No change in behaviour.
+- Dependencies refreshed, including MCP SDK 1.32 and TypeScript 7.1.
+
+### Compatibility
+
+No tool is removed or renamed, and no input changes. Drop-in upgrade from v0.5.3.
 
 ## [0.5.3] - 2026-09-25
 
@@ -102,6 +122,9 @@ Finnish dealer IDs were not hand-coded. Each of the 12 chains was probed against
 
 Initial public release. Danish-only deal search, recipe library, meal planning, shopping list generation, pantry, and spend tracking via the etilbudsavis.dk API.
 
+[0.6.0]: https://github.com/olgasafonova/tilbudstrolden-mcp/releases/tag/v0.6.0
+[0.5.3]: https://github.com/olgasafonova/tilbudstrolden-mcp/releases/tag/v0.5.3
+[0.5.2]: https://github.com/olgasafonova/tilbudstrolden-mcp/releases/tag/v0.5.2
 [0.5.1]: https://github.com/olgasafonova/tilbudstrolden-mcp/releases/tag/v0.5.1
 [0.5.0]: https://github.com/olgasafonova/tilbudstrolden-mcp/releases/tag/v0.5.0
 [0.4.0]: https://github.com/olgasafonova/tilbudstrolden-mcp/releases/tag/v0.4.0
