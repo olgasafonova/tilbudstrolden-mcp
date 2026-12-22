@@ -49,18 +49,18 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "zod": "^4.6.7"
   },
   "overrides": {
     "path-to-regexp": "^8.4.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
-    "@types/node": "^26.6.11",
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
     "vitest": "^5.0.2"
   }
 }

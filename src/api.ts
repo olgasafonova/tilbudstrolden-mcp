@@ -16,6 +16,17 @@ export type { Dealer, Offer } from "./offer-parsing.js";
 
 const BASE_URL = "https://api.etilbudsavis.dk/v2";
 
+/**
+ * Largest `limit` the Tjek API accepts on any list endpoint. Above it the API
+ * answers 400 PAGINATION_INVALID_LIMIT.
+ */
+export const API_MAX_LIMIT = 100;
+
+/** Clamp a requested page size to what the API accepts (1 to API_MAX_LIMIT). */
+function apiLimit(n: number): string {
+  return String(Math.min(Math.max(1, Math.floor(n)), API_MAX_LIMIT));
+}
+
 /** Which national catalogue a request applies to. Defaults to Denmark. */
 export interface CountryScope {
   country?: string;
@@ -67,10 +78,11 @@ export async function searchDeals(search: DealSearch): Promise<Offer[]> {
   const country = search.country ?? "DK";
   const limit = search.limit ?? 20;
 
-  // Request extra to compensate for filtering non-matching results
+  // Request extra to compensate for filtering non-matching results, but never
+  // past the API's cap: limit 34 asked for 102 and the API refused it.
   const params = new URLSearchParams({
     query: search.query,
-    limit: String(limit * 3),
+    limit: apiLimit(limit * 3),
     country_id: country,
   });
   if (search.dealerIds?.length) params.set("dealer_ids", search.dealerIds.join(","));
@@ -99,7 +111,7 @@ export async function searchDeals(search: DealSearch): Promise<Offer[]> {
 export async function getStoreOffers(query: StoreOffersQuery): Promise<Offer[]> {
   const params = new URLSearchParams({
     dealer_id: query.dealerId,
-    limit: String(query.limit ?? 50),
+    limit: apiLimit(query.limit ?? 50),
   });
   const raw = await fetchJson<RawOffer[]>(`${BASE_URL}/offers?${params}`);
   return raw.map(parseOffer);
@@ -125,8 +137,8 @@ export async function searchDealsBatch(search: BatchDealSearch): Promise<Map<str
   return new Map(results);
 }
 
-/** Page size the /dealers endpoint allows per request. */
-const DEALER_PAGE_SIZE = 100;
+/** Page size for /dealers: the most the API allows per request. */
+const DEALER_PAGE_SIZE = API_MAX_LIMIT;
 /** Hard stop so a misbehaving API cannot page forever (DK had 303 dealers on 26-09-2026). */
 const MAX_DEALER_PAGES = 20;
 

@@ -6,7 +6,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
-- **SuperBrugsen as a known Danish store** (`superbrugsen`, dealer `0b1e8`). It is a separate Tjek dealer from Kvickly (`c1edq`), so `get_store_offers` and the preferred-stores setting can now take the name instead of a raw dealer ID.
+- **SuperBrugsen as a known Danish store** (`superbrugsen`, dealer `0b1e8`). It is a separate Tjek dealer from Kvickly (`c1edq`), so `get_store_offers` and the preferred-stores setting can now take the name instead of a raw dealer ID. Probed against the live etilbudsavis.dk API on 02-12-2026 and again on 22-12-2026: `0b1e8` is listed as SuperBrugsen in Denmark, and both `/offers` and `/offers/search` return its offers.
+- **Structured output on six tools.** `score_recipes`, `generate_shopping_list`, `plan_and_shop`, `search_deals`, `get_store_offers` and `deals_this_week` now declare an `outputSchema` and return `structuredContent` next to their text, which is unchanged. Clients get the scored recipes with per-ingredient deals and confidence, the optimized plan by day, each shopping list line with its quantity, cost and matched deal, and the raw offers, without parsing text. Error results stay text-only. The schemas live in `src/tools/output-schemas.ts`; the MCP SDK validates every successful result against them, `test/mcp-harness.ts` now runs the same check on every tool call in the suite, and `src/tools/output-schemas.test.ts` round-trips all six tools through a real SDK client. `list_stores` and the household, recipe and tracking tools are still text-only. Based on a first version by @mimse in their fork.
+
+### Fixed
+
+- **`search_deals` and `get_store_offers` failed with HTTP 400 for larger limits.** The Tjek API answers 400 `PAGINATION_INVALID_LIMIT` to any `limit` above 100. `search_deals` asks for three times its `limit` to survive filtering, so every call with `limit` 34 or more failed, batch searches included; `get_store_offers` and `deals_this_week` failed above 100. Every request is now clamped to 1..100 (`API_MAX_LIMIT` in `src/api.ts`, which dealer paging now shares). Found independently by @LarsBuur and @mahmoodulhaq1970 in their forks.
 
 ## [0.5.3] - 2026-09-25
 

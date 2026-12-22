@@ -2,7 +2,7 @@
  * Test-only harness for exercising MCP tool and prompt handlers directly.
  *
  * The register* functions in src/tools/ take an McpServer and call
- * server.registerTool(name, { description, inputSchema, annotations }, handler).
+ * server.registerTool(name, { description, inputSchema, outputSchema, annotations }, handler).
  * This stub captures those registrations so tests can run a handler in
  * isolation, with the module's external dependencies (api.js, store.js) mocked.
  *
@@ -15,6 +15,7 @@ import { z, type ZodRawShape } from "zod";
 
 export interface ToolResult {
   content: Array<{ type: string; text: string }>;
+  structuredContent?: Record<string, unknown>;
   isError?: boolean;
 }
 
@@ -26,6 +27,7 @@ export interface CapturedTool {
   name: string;
   description: string;
   schema: ZodRawShape;
+  outputSchema: ZodRawShape | undefined;
   annotations: ToolAnnotations | undefined;
   handler: (
     args: Record<string, unknown>,
@@ -61,6 +63,7 @@ export function createServerStub(): ServerStub {
       config: {
         description: string;
         inputSchema?: ZodRawShape;
+        outputSchema?: ZodRawShape;
         annotations?: ToolAnnotations;
       },
       handler: CapturedTool["handler"],
@@ -69,6 +72,7 @@ export function createServerStub(): ServerStub {
         name,
         description: config.description,
         schema: config.inputSchema ?? {},
+        outputSchema: config.outputSchema,
         annotations: config.annotations,
         handler,
       });
@@ -118,7 +122,28 @@ export async function callTool(
 ): Promise<ToolResult> {
   const tool = requireTool(stub, name);
   const args = z.object(tool.schema).parse(rawArgs) as Record<string, unknown>;
-  return await tool.handler(args, {});
+  const result = await tool.handler(args, {});
+  checkStructuredOutput(tool, result);
+  return result;
+}
+
+/**
+ * Mirror the SDK's output check: a tool that declares an outputSchema must
+ * return structuredContent matching it on every non-error result. Throws
+ * (ZodError or Error) where the SDK would turn the call into a protocol error.
+ */
+function checkStructuredOutput(tool: CapturedTool, result: ToolResult): void {
+  if (!tool.outputSchema || result.isError) return;
+  if (!result.structuredContent) {
+    throw new Error(`Tool "${tool.name}" declares an outputSchema but returned no structuredContent`);
+  }
+  z.object(tool.outputSchema).parse(result.structuredContent);
+}
+
+/** The structuredContent of a tool result; throws when there is none. */
+export function structuredOf(result: ToolResult): Record<string, unknown> {
+  if (!result.structuredContent) throw new Error("Result has no structuredContent");
+  return result.structuredContent;
 }
 
 /** Parse args through the schema without running the handler. */

@@ -5,13 +5,13 @@ import {
   aggregateQuantities,
   computeShoppingCost,
   computeShoppingCostFromTotal,
-  expandSearchTerms,
-  findBestDeal,
   formatQuantity,
-  parseQuantity,
   roundShare,
-} from "../scoring.js";
+  scaledQuantity,
+} from "../quantity.js";
+import { expandSearchTerms, findBestDeal } from "../scoring.js";
 import * as store from "../store.js";
+import type { ShoppingItemOutput, ShoppingListOutput } from "./output-schemas.js";
 import { daysUntilExpiry, expiryTag, resolveStoreScope } from "./shared.js";
 
 /** Ingredient data aggregated across multiple recipes */
@@ -80,6 +80,10 @@ function collectIngredients(
   return allIngredients;
 }
 
+function formatTotal(total: { totalAmount: number; unit: string }): string {
+  return formatQuantity({ amount: total.totalAmount, unit: total.unit });
+}
+
 /** Build human-readable display quantity, aggregating across recipes */
 function buildDisplayQuantity(
   ing: AggregatedIngredient,
@@ -91,15 +95,14 @@ function buildDisplayQuantity(
   if (ing.contributions.length > 1 && aggregated) {
     const perRecipe = ing.contributions
       .map((c) => {
-        const p = parseQuantity(c.quantity);
-        if (!p) return c.quantity;
-        const scale = c.recipeServings > 0 ? householdSize / c.recipeServings : 1;
-        return formatQuantity(roundShare(p.amount * scale, p.unit), p.unit);
+        const share = scaledQuantity({ ...c, householdSize });
+        if (!share) return c.quantity;
+        return formatQuantity({ amount: roundShare(share), unit: share.unit });
       })
       .join(" + ");
-    displayQty = `${perRecipe} = ${formatQuantity(aggregated.totalAmount, aggregated.unit)}`;
+    displayQty = `${perRecipe} = ${formatTotal(aggregated)}`;
   } else if (aggregated) {
-    displayQty = formatQuantity(aggregated.totalAmount, aggregated.unit);
+    displayQty = formatTotal(aggregated);
   } else {
     displayQty = ing.contributions.map((c) => c.quantity).join(" + ");
   }
@@ -123,15 +126,16 @@ function formatIngredientDeal(
   const expiry = expiryTag(best.validUntil);
 
   let shopping = aggregated
-    ? computeShoppingCostFromTotal(best, aggregated.totalAmount, aggregated.unit)
+    ? computeShoppingCostFromTotal(best, {
+        amount: aggregated.totalAmount,
+        unit: aggregated.unit,
+      })
     : null;
   if (!shopping) {
-    shopping = computeShoppingCost(
-      best,
-      ing.contributions[0].quantity,
-      ing.contributions[0].recipeServings,
+    shopping = computeShoppingCost(best, {
+      ...ing.contributions[0],
       householdSize,
-    );
+    });
   }
 
   if (shopping) {
@@ -141,10 +145,10 @@ function formatIngredientDeal(
         : `${shopping.pricePerPack} ${currencySymbol}`;
     const leftoverInfo =
       shopping.leftover > 0
-        ? ` (${formatQuantity(shopping.leftover, shopping.unitNeeded)} leftover)`
+        ? ` (${formatQuantity({ amount: shopping.leftover, unit: shopping.unitNeeded })} leftover)`
         : "";
     return {
-      line: `${ing.name}: need ${displayQty} -> ${packInfo} = ${shopping.totalCost} ${currencySymbol} [${formatQuantity(shopping.packSize, shopping.unitNeeded)}/pack${shopping.unitPrice ? `, ${shopping.unitPrice}` : ""}]${leftoverInfo} -- ${best.heading} @ ${storeName} until ${validTo}${expiry}${conf}`,
+      line: `${ing.name}: need ${displayQty} -> ${packInfo} = ${shopping.totalCost} ${currencySymbol} [${formatQuantity({ amount: shopping.packSize, unit: shopping.unitNeeded })}/pack${shopping.unitPrice ? `, ${shopping.unitPrice}` : ""}]${leftoverInfo} -- ${best.heading} @ ${storeName} until ${validTo}${expiry}${conf}`,
       cost: shopping.totalCost,
     };
   }
@@ -182,6 +186,7 @@ interface IngredientShoppingResult {
   uncertain?: string;
   expiring?: string;
   cost: number;
+  item: ShoppingItemOutput;
 }
 
 function uncertainAlternativesLine(
@@ -204,6 +209,37 @@ interface ShoppingContext {
   householdSize: number;
 }
 
+/** The structured form of one shopping list line */
+function toShoppingItem(
+  ing: AggregatedIngredient,
+  quantity: string,
+  match: {
+    confidence: ShoppingItemOutput["confidence"];
+    cost: number;
+    best?: Offer;
+  },
+): ShoppingItemOutput {
+  const { best } = match;
+  return {
+    name: ing.name,
+    category: ing.category,
+    quantity,
+    fromRecipes: [...ing.fromRecipes],
+    confidence: match.confidence,
+    cost: match.cost,
+    deal: best
+      ? {
+          heading: best.heading,
+          price: best.price,
+          currency: best.currency,
+          store: best.store,
+          validUntil: best.validUntil ?? null,
+        }
+      : null,
+    expiringSoon: best ? daysUntilExpiry(best.validUntil) <= 2 : false,
+  };
+}
+
 function processIngredientForList(
   ing: AggregatedIngredient,
   ctx: ShoppingContext,
@@ -216,6 +252,7 @@ function processIngredientForList(
     return {
       regular: `${ing.name} (${displayQty}) [${ing.fromRecipes.join(", ")}]`,
       cost: 0,
+      item: toShoppingItem(ing, displayQty, { confidence: "none", cost: 0 }),
     };
   }
 
@@ -234,9 +271,14 @@ function processIngredientForList(
     storeName: best.store,
     storeLine: line,
     cost,
+    item: toShoppingItem(ing, displayQty, {
+      confidence: result.confidence,
+      cost,
+      best,
+    }),
   };
 
-  if (daysUntilExpiry(best.validUntil) <= 2) {
+  if (out.item.expiringSoon) {
     const validTo = best.validUntil?.slice(0, 10) ?? "unknown";
     out.expiring = `${ing.name}: deal at ${best.store} ${expiryTag(best.validUntil).trim().toLowerCase()} (${validTo})`;
   }
@@ -248,41 +290,77 @@ function processIngredientForList(
   return out;
 }
 
+/** A shopping list as human text plus the same list as structured data */
+export interface ShoppingListBuild {
+  text: string;
+  data: ShoppingListOutput;
+}
+
 /** Build the shopping list output shared by generate_shopping_list and plan_and_shop */
+export async function buildShoppingListResult(
+  selectedRecipes: store.Recipe[],
+  householdSize: number,
+  existingDealMap?: Map<string, Offer[]>,
+  excludePantry = true,
+): Promise<ShoppingListBuild> {
+  const pantry = excludePantry ? await store.getPantry() : [];
+  const pantrySet = new Set(pantry.map((p) => p.toLowerCase()));
+  const household = await store.getHousehold();
+  const locale = getLocale(household.country);
+  const scope = resolveStoreScope(household, locale);
+
+  const data: ShoppingListOutput = {
+    recipes: selectedRecipes.map((r) => r.name),
+    householdSize,
+    currency: locale.currency,
+    estimatedTotal: 0,
+    items: [],
+    skippedPantry: findSkippedPantry(pantry, selectedRecipes),
+  };
+
+  const allIngredients = collectIngredients(selectedRecipes, pantrySet);
+  if (allIngredients.size === 0) {
+    return {
+      text: "All ingredients are in your pantry. Nothing to buy!",
+      data,
+    };
+  }
+
+  const dealMap = await resolveDealMap(existingDealMap, allIngredients, locale, scope.dealerIds);
+  const tally = tallyIngredients(allIngredients, {
+    dealMap,
+    preferredStores: scope.names,
+    locale,
+    householdSize,
+  });
+
+  const text = formatShoppingOutput({
+    ...tally,
+    selectedRecipes,
+    householdSize,
+    skippedPantry: data.skippedPantry,
+    currencySymbol: locale.currencySymbol,
+  });
+  return {
+    text,
+    data: { ...data, estimatedTotal: Math.round(tally.grandTotal * 100) / 100, items: tally.items },
+  };
+}
+
+/** Text-only form of buildShoppingListResult */
 export async function buildShoppingList(
   selectedRecipes: store.Recipe[],
   householdSize: number,
   existingDealMap?: Map<string, Offer[]>,
   excludePantry = true,
 ): Promise<string> {
-  const pantry = excludePantry ? await store.getPantry() : [];
-  const pantrySet = new Set(pantry.map((p) => p.toLowerCase()));
-  const household = await store.getHousehold();
-  const locale = getLocale(household.country);
-  const scope = resolveStoreScope(household, locale);
-  const preferredStores = scope.names;
-
-  const allIngredients = collectIngredients(selectedRecipes, pantrySet);
-  if (allIngredients.size === 0) {
-    return "All ingredients are in your pantry. Nothing to buy!";
-  }
-
-  const dealMap = await resolveDealMap(existingDealMap, allIngredients, locale, scope.dealerIds);
-
-  const tally = tallyIngredients(allIngredients, {
-    dealMap,
-    preferredStores,
-    locale,
-    householdSize,
-  });
-
-  return formatShoppingOutput({
-    ...tally,
+  const { text } = await buildShoppingListResult(
     selectedRecipes,
     householdSize,
-    pantry,
-    currencySymbol: locale.currencySymbol,
-  });
+    existingDealMap,
+    excludePantry,
+  );
+  return text;
 }
 
 /** Running totals collected while matching each ingredient against the deal map */
@@ -292,10 +370,12 @@ interface ShoppingTally {
   uncertainItems: string[];
   expiringWarnings: string[];
   grandTotal: number;
+  items: ShoppingItemOutput[];
 }
 
 function addToTally(tally: ShoppingTally, r: IngredientShoppingResult): void {
   tally.grandTotal += r.cost;
+  tally.items.push(r.item);
   if (r.expiring) tally.expiringWarnings.push(r.expiring);
   if (r.uncertain) tally.uncertainItems.push(r.uncertain);
   if (r.regular) tally.regularPrice.push(r.regular);
@@ -304,6 +384,28 @@ function addToTally(tally: ShoppingTally, r: IngredientShoppingResult): void {
     storeList.push(r.storeLine);
     tally.byStore.set(r.storeName, storeList);
   }
+}
+
+/** A copy whose lists can grow without touching the original. */
+function copyIngredient(ing: AggregatedIngredient): AggregatedIngredient {
+  return {
+    ...ing,
+    searchTerms: [...ing.searchTerms],
+    contributions: [...ing.contributions],
+    fromRecipes: [...ing.fromRecipes],
+  };
+}
+
+function pushUnique(target: string[], items: string[]): void {
+  for (const item of items) if (!target.includes(item)) target.push(item);
+}
+
+/** Fold a second ingredient that buys the same offer into the one that owns it. */
+function absorbIngredient(owner: AggregatedIngredient, ing: AggregatedIngredient): void {
+  owner.name = `${owner.name} + ${ing.name}`;
+  owner.contributions.push(...ing.contributions);
+  pushUnique(owner.fromRecipes, ing.fromRecipes);
+  pushUnique(owner.searchTerms, ing.searchTerms);
 }
 
 /**
@@ -321,21 +423,13 @@ function mergeSharedOffers(
   for (const [key, ing] of allIngredients) {
     const offerId = findBestDeal(ing, ctx.dealMap, ctx.preferredStores, ctx.locale).best?.id;
     const owner = offerId ? byOffer.get(offerId) : undefined;
-    if (!owner) {
-      const copy = {
-        ...ing,
-        searchTerms: [...ing.searchTerms],
-        contributions: [...ing.contributions],
-        fromRecipes: [...ing.fromRecipes],
-      };
-      merged.set(key, copy);
-      if (offerId) byOffer.set(offerId, copy);
+    if (owner) {
+      absorbIngredient(owner, ing);
       continue;
     }
-    owner.name = `${owner.name} + ${ing.name}`;
-    owner.contributions.push(...ing.contributions);
-    for (const r of ing.fromRecipes) if (!owner.fromRecipes.includes(r)) owner.fromRecipes.push(r);
-    for (const t of ing.searchTerms) if (!owner.searchTerms.includes(t)) owner.searchTerms.push(t);
+    const copy = copyIngredient(ing);
+    merged.set(key, copy);
+    if (offerId) byOffer.set(offerId, copy);
   }
   return merged;
 }
@@ -350,6 +444,7 @@ function tallyIngredients(
     uncertainItems: [],
     expiringWarnings: [],
     grandTotal: 0,
+    items: [],
   };
   for (const [, ing] of mergeSharedOffers(allIngredients, ctx)) {
     addToTally(tally, processIngredientForList(ing, ctx));
@@ -389,7 +484,7 @@ function formatShoppingOutput(ctx: {
   regularPrice: string[];
   uncertainItems: string[];
   expiringWarnings: string[];
-  pantry: string[];
+  skippedPantry: string[];
   currencySymbol: string;
 }): string {
   const parts: string[] = [
@@ -412,9 +507,8 @@ function formatShoppingOutput(ctx: {
   );
   parts.push(...bulletSection(`## ⚠ Uncertain matches (verify these)`, ctx.uncertainItems));
 
-  const skippedPantry = findSkippedPantry(ctx.pantry, ctx.selectedRecipes);
-  if (skippedPantry.length > 0) {
-    parts.push(`## Skipped (in pantry): ${skippedPantry.join(", ")}`);
+  if (ctx.skippedPantry.length > 0) {
+    parts.push(`## Skipped (in pantry): ${ctx.skippedPantry.join(", ")}`);
   }
 
   return parts.join("\n");
