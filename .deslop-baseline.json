@@ -1,16 +1,16 @@
 {
   "schema_version": 3,
-  "generated_at": "2026-12-12T21:46:15Z",
-  "deslop_version": "2.5.1",
+  "generated_at": "2026-12-22T11:59:24Z",
+  "deslop_version": "2.7.0",
   "scores": {
-    "file_health": 90.0,
+    "file_health": 85.0,
     "test_coverage": 94.7,
     "secret_detection": 100.0,
     "todo_debt": 100.0,
     "dependency_health": 100.0,
     "structural_quality": 100.0,
     "executable_hooks": 100.0,
-    "overall": 97.8
+    "overall": 97.1
   },
   "findings": [
     {
@@ -41,9 +41,9 @@
       "detector": "file_health",
       "severity": "warning",
       "key": "src/locales.ts",
-      "summary": "src/locales.ts (711 LOC; locale data + 2 helpers)",
-      "fingerprint": "sha256:76f14d7940a25e7821b39e88dc64d8822dd1315531dc4de50268e249f278dd51",
-      "id": "76f1"
+      "summary": "src/locales.ts (712 LOC; locale data + 2 helpers)",
+      "fingerprint": "sha256:b1a6e67de9be16ef40b2663b8f0e75d5c8f20f813f3891017927f87545069e8a",
+      "id": "b1a6"
     },
     {
       "detector": "file_health",
@@ -57,17 +57,25 @@
       "detector": "file_health",
       "severity": "warning",
       "key": "src/tools/scoring.test.ts",
-      "summary": "src/tools/scoring.test.ts (506 LOC; test file, score-exempt)",
-      "fingerprint": "sha256:4e581d6c780dc235ef75718bd90ef39fb06675c7484f8e4dd2613be95bea4176",
-      "id": "4e58"
+      "summary": "src/tools/scoring.test.ts (580 LOC; test file, score-exempt)",
+      "fingerprint": "sha256:7d3aea266c2a87b3127ab1e0f67113203ae18e45f2219f6c33abc16de6a533b5",
+      "id": "7d3a"
+    },
+    {
+      "detector": "file_health",
+      "severity": "warning",
+      "key": "src/tools/shopping-list.ts",
+      "summary": "src/tools/shopping-list.ts (515 LOC)",
+      "fingerprint": "sha256:103ccfc8c9aa7c589ac0226e48a3de8d33487ae8bc91845ca3a8715b8a58702e",
+      "id": "103c"
     },
     {
       "detector": "file_health",
       "severity": "warning",
       "key": "src/tools/shopping.test.ts",
-      "summary": "src/tools/shopping.test.ts (587 LOC; test file, score-exempt)",
-      "fingerprint": "sha256:695b057d0d1a7864e4d43d95006e5f3a6dea1e92e7f55ca9f6b6d4ab4bfbcbc3",
-      "id": "695b"
+      "summary": "src/tools/shopping.test.ts (692 LOC; test file, score-exempt)",
+      "fingerprint": "sha256:ad79a580d8a4b909d07d22611327f8262aeef2a524d10bf82893ad3b955c40d7",
+      "id": "ad79"
     },
     {
       "detector": "test_coverage",
