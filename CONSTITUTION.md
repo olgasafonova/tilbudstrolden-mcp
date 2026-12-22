@@ -64,11 +64,11 @@ Codifies: every `server.tool` description in `src/tools/*.ts`; the `instructions
 
 ## Article VI: All outbound HTTP goes through one chokepoint with timeout, retry, and a concurrency cap
 
-Every request to the etilbudsavis.dk API goes through `fetchJson` in `src/http.ts`: an 8-second `AbortSignal.timeout` per attempt, up to 3 attempts with exponential backoff (500 ms base) on 429 and 5xx only, any other non-OK status failing immediately because retrying will not help, and a versioned `User-Agent` (`tilbudstrolden-mcp/<version>`). Batch fanout goes through `withConcurrencyLimit` with `MAX_CONCURRENT = 4`. A new endpoint call that reaches for `fetch` directly bypasses all of it and MUST NOT be merged. Verified while writing this: `fetch(` appears nowhere in `src/` outside `src/http.ts:26`.
+Every request to the etilbudsavis.dk API goes through `fetchJson` in `src/http.ts`: an 8-second `AbortSignal.timeout` per attempt, up to 3 attempts with exponential backoff (500 ms base) on 429 and 5xx only, any other non-OK status failing immediately because retrying will not help, and a versioned `User-Agent` (`tilbudstrolden-mcp/<version>`). Batch fanout goes through `withConcurrencyLimit` with `MAX_CONCURRENT = 4`. `src/api.ts` calls `fetchJsonCached`, which wraps `fetchJson` and reuses a response for three hours, in memory only. A new endpoint call that reaches for `fetch` directly bypasses all of it and MUST NOT be merged. Verified while writing this: `fetch(` appears nowhere in `src/` outside `src/http.ts:26`.
 
 Stated honestly rather than aspirationally: the repository does not propagate a caller-side abort signal from the MCP request into handlers. The per-request timeout is the actual cancellation bound, and this article claims nothing more.
 
-Codifies: `src/http.ts` (`fetchJson`, `attemptFetch`, `withConcurrencyLimit`, `MAX_CONCURRENT`); `src/api.ts`, which imports only `fetchJson` for transport.
+Codifies: `src/http.ts` (`fetchJson`, `attemptFetch`, `withConcurrencyLimit`, `MAX_CONCURRENT`); `src/api.ts`, which imports only `fetchJsonCached` for transport.
 
 **Enforcement: none mechanical.** There is no `http.test.ts`, and no test asserts the retry or timeout behaviour. The article rests on `src/api.ts` being the only API surface and on review of anything that imports `node:http` or calls `fetch`.
 

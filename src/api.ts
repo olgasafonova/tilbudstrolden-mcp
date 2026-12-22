@@ -3,7 +3,7 @@
 // Transport lives in http.ts and payload parsing in offer-parsing.ts; this
 // module is the endpoint surface the tools call.
 
-import { fetchJson, MAX_CONCURRENT, withConcurrencyLimit } from "./http.js";
+import { fetchJsonCached, MAX_CONCURRENT, withConcurrencyLimit } from "./http.js";
 import {
   type Dealer,
   type Offer,
@@ -86,7 +86,7 @@ export async function searchDeals(search: DealSearch): Promise<Offer[]> {
     country_id: country,
   });
   if (search.dealerIds?.length) params.set("dealer_ids", search.dealerIds.join(","));
-  const raw = await fetchJson<RawOffer[]>(`${BASE_URL}/offers/search?${params}`);
+  const raw = await fetchJsonCached<RawOffer[]>(`${BASE_URL}/offers/search?${params}`);
 
   if (country === "DK") {
     // DK: /dealers endpoint works, use allow-list for best accuracy
@@ -113,22 +113,67 @@ export async function getStoreOffers(query: StoreOffersQuery): Promise<Offer[]> 
     dealer_id: query.dealerId,
     limit: apiLimit(query.limit ?? 50),
   });
-  const raw = await fetchJson<RawOffer[]>(`${BASE_URL}/offers?${params}`);
+  const raw = await fetchJsonCached<RawOffer[]>(`${BASE_URL}/offers?${params}`);
   return raw.map(parseOffer);
 }
 
+/** Hard stop per store so a misbehaving API cannot page forever. */
+const MAX_OFFER_PAGES = 10;
+
+/** Every current offer at one store, read page by page. */
+async function getAllStoreOffers(dealerId: string): Promise<Offer[]> {
+  const byId = new Map<string, Offer>();
+  for (let page = 0; page < MAX_OFFER_PAGES; page++) {
+    const params = new URLSearchParams({
+      dealer_id: dealerId,
+      limit: String(API_MAX_LIMIT),
+      offset: String(page * API_MAX_LIMIT),
+    });
+    const raw = await fetchJsonCached<RawOffer[]>(`${BASE_URL}/offers?${params}`);
+    const seen = byId.size;
+    for (const o of raw) byId.set(o.id, parseOffer(o));
+    // A short page is the last one; a page with nothing new means offset was ignored.
+    if (raw.length < API_MAX_LIMIT || byId.size === seen) break;
+  }
+  return [...byId.values()];
+}
+
 /**
- * Search deals for multiple queries in parallel (with concurrency limit),
- * deduplicating queries. Returns a map of query -> matching offers.
+ * Match queries against the stores' own offer lists: a few requests per store,
+ * where one search per query took 243 for the starter recipes. Scoring rejects
+ * any offer whose heading lacks the search term, so matching on the heading here
+ * loses nothing it would have used.
+ */
+async function matchStoreOffers(
+  queries: string[],
+  dealerIds: string[],
+): Promise<Map<string, Offer[]>> {
+  const tasks = [...new Set(dealerIds)].map((id) => () => getAllStoreOffers(id));
+  const perStore = await withConcurrencyLimit(tasks, MAX_CONCURRENT);
+  const offers = perStore.flat().map((offer) => ({ offer, heading: offer.heading.toLowerCase() }));
+  return new Map(
+    queries.map((q) => {
+      const term = q.toLowerCase();
+      return [q, offers.filter((o) => o.heading.includes(term)).map((o) => o.offer)];
+    }),
+  );
+}
+
+/**
+ * Find offers for many queries at once, deduplicating queries. Returns a map of
+ * query -> matching offers. With dealerIds the stores' offer lists are matched
+ * locally and `limit` does not apply; without them each query is one API search.
  */
 export async function searchDealsBatch(search: BatchDealSearch): Promise<Map<string, Offer[]>> {
   const unique = [...new Set(search.queries)];
+  if (unique.length === 0) return new Map();
+  if (search.dealerIds?.length) return matchStoreOffers(unique, search.dealerIds);
+
   const tasks = unique.map((q) => async () => {
     const offers = await searchDeals({
       query: q,
       limit: search.limit ?? 5,
       country: search.country,
-      dealerIds: search.dealerIds,
     });
     return [q, offers] as const;
   });
@@ -163,7 +208,7 @@ export async function listStores(scope: CountryScope = {}): Promise<Dealer[]> {
       limit: String(DEALER_PAGE_SIZE),
       offset: String(page * DEALER_PAGE_SIZE),
     });
-    const raw = await fetchJson<RawDealer[]>(`${BASE_URL}/dealers?${params}`);
+    const raw = await fetchJsonCached<RawDealer[]>(`${BASE_URL}/dealers?${params}`);
     for (const d of raw) byId.set(d.id, d);
     if (raw.length < DEALER_PAGE_SIZE) break;
   }

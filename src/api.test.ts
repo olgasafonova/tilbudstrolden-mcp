@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getStoreOffers, searchDeals, searchDealsBatch } from "./api.js";
+import { clearResponseCache } from "./http.js";
 
 // Records every requested URL and answers each with an empty offer list.
 function stubFetch(): string[] {
@@ -15,6 +16,7 @@ function stubFetch(): string[] {
 }
 
 afterEach(() => {
+  clearResponseCache();
   vi.unstubAllGlobals();
 });
 
@@ -31,12 +33,74 @@ describe("searchDeals dealer filter", () => {
     await searchDeals({ query: "kylling", country: "SE" });
     expect(new URL(urls[0]).searchParams.has("dealer_ids")).toBe(false);
   });
+});
 
-  it("passes dealerIds through a batch search", async () => {
-    const urls = stubFetch();
-    await searchDealsBatch({ queries: ["løg", "kylling"], country: "SE", dealerIds: ["11deC"] });
+describe("batch search within the household's stores", () => {
+  const rawOffer = (id: string, heading: string, dealer = "n1") => ({
+    id,
+    heading,
+    dealer_id: dealer,
+    pricing: { price: 10, pre_price: null, currency: "DKK" },
+  });
+
+  /** Answer /offers from per-store lists; honours offset unless told to ignore it. */
+  function stubStores(lists: Record<string, unknown[]>, { ignoreOffset = false } = {}): URL[] {
+    const urls: URL[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(input);
+        urls.push(url);
+        const list = lists[url.searchParams.get("dealer_id") ?? ""] ?? [];
+        const offset = ignoreOffset ? 0 : Number(url.searchParams.get("offset"));
+        return new Response(JSON.stringify(list.slice(offset, offset + 100)), { status: 200 });
+      }),
+    );
+    return urls;
+  }
+
+  const filler = (n: number) => Array.from({ length: n }, (_, i) => rawOffer(`f${i}`, `Vare ${i}`));
+
+  it("reads each store's list once, however many queries there are", async () => {
+    const urls = stubStores({
+      n1: [rawOffer("a", "Danske LØG"), rawOffer("b", "Hakket kylling")],
+      l1: [rawOffer("c", "Kyllingebryst", "l1")],
+    });
+    const deals = await searchDealsBatch({
+      queries: ["løg", "kylling", "Kylling", "laks", "løg"],
+      dealerIds: ["n1", "l1", "n1"],
+    });
+    expect(urls.map((u) => u.pathname)).toEqual(["/v2/offers", "/v2/offers"]);
+    const ids = Object.fromEntries([...deals].map(([q, offers]) => [q, offers.map((o) => o.id)]));
+    expect(ids).toEqual({ løg: ["a"], kylling: ["b", "c"], Kylling: ["b", "c"], laks: [] });
+  });
+
+  it("reads past the first 100 offers", async () => {
+    const urls = stubStores({ n1: [...filler(200), rawOffer("last", "Smør")] });
+    const deals = await searchDealsBatch({ queries: ["smør"], dealerIds: ["n1"] });
+    expect(deals.get("smør")?.map((o) => o.id)).toEqual(["last"]);
+    expect(urls).toHaveLength(3);
+  });
+
+  it("stops when a page brings nothing new", async () => {
+    const urls = stubStores({ n1: filler(150) }, { ignoreOffset: true });
+    await searchDealsBatch({ queries: ["vare"], dealerIds: ["n1"] });
     expect(urls).toHaveLength(2);
-    for (const u of urls) expect(new URL(u).searchParams.get("dealer_ids")).toBe("11deC");
+  });
+
+  it("stops after 10 pages", async () => {
+    const urls = stubStores({ n1: filler(2000) });
+    await searchDealsBatch({ queries: ["vare"], dealerIds: ["n1"] });
+    expect(urls).toHaveLength(10);
+  });
+
+  it("asks nothing the second time, or when there is nothing to look for", async () => {
+    const urls = stubStores({ n1: [rawOffer("a", "Løg")] });
+    await searchDealsBatch({ queries: [], dealerIds: ["n1"] });
+    expect(urls).toHaveLength(0);
+    await searchDealsBatch({ queries: ["løg"], dealerIds: ["n1"] });
+    await searchDealsBatch({ queries: ["kylling"], dealerIds: ["n1"] });
+    expect(urls).toHaveLength(1);
   });
 });
 

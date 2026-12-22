@@ -75,6 +75,44 @@ export async function fetchJson<T>(url: string): Promise<T> {
 }
 
 /**
+ * How long an API response is reused. Flyers change daily at most, and planning
+ * a week, tweaking it and planning again should not ask for the same offers twice.
+ */
+export const CACHE_TTL_MS = 3 * 60 * 60 * 1000;
+
+const responseCache = new Map<string, { expires: number; body: Promise<unknown> }>();
+
+/** Forget every cached response (for testing). */
+export function clearResponseCache(): void {
+  responseCache.clear();
+}
+
+function dropExpired(now: number): void {
+  for (const [url, entry] of responseCache) {
+    if (entry.expires <= now) responseCache.delete(url);
+  }
+}
+
+/**
+ * fetchJson, reusing a response for CACHE_TTL_MS. Held in memory only, never on
+ * disk. Two callers asking at once share one request; a failure is not cached.
+ */
+export function fetchJsonCached<T>(url: string): Promise<T> {
+  const now = Date.now();
+  dropExpired(now);
+  const cached = responseCache.get(url);
+  if (cached) return cached.body as Promise<T>;
+
+  const body = fetchJson<T>(url);
+  const entry = { expires: now + CACHE_TTL_MS, body };
+  responseCache.set(url, entry);
+  body.catch(() => {
+    if (responseCache.get(url) === entry) responseCache.delete(url);
+  });
+  return body;
+}
+
+/**
  * Run tasks with at most `limit` in flight, returning results in task order.
  * Rejects with the first task error; no new tasks start after a failure.
  */

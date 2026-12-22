@@ -7,7 +7,14 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchJson, MAX_CONCURRENT, withConcurrencyLimit } from "./http.js";
+import {
+  CACHE_TTL_MS,
+  clearResponseCache,
+  fetchJson,
+  fetchJsonCached,
+  MAX_CONCURRENT,
+  withConcurrencyLimit,
+} from "./http.js";
 import { SERVER_VERSION } from "./version.js";
 
 const URL_ = "https://api.example.test/v2/offers";
@@ -47,6 +54,38 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe("fetchJsonCached", () => {
+  beforeEach(clearResponseCache);
+
+  it("shares one request between simultaneous and later callers", async () => {
+    const fetchMock = stubFetch({ status: 200, body: [1] });
+    await expect(Promise.all([fetchJsonCached(URL_), fetchJsonCached(URL_)])).resolves.toEqual([
+      [1],
+      [1],
+    ]);
+    vi.advanceTimersByTime(CACHE_TTL_MS - 1);
+    await expect(fetchJsonCached(URL_)).resolves.toEqual([1]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again once the response is too old, and for a different URL", async () => {
+    const fetchMock = stubFetch({ status: 200, body: [1] });
+    await fetchJsonCached(URL_);
+    await fetchJsonCached(`${URL_}?limit=1`);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(CACHE_TTL_MS);
+    await fetchJsonCached(URL_);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not remember a failure", async () => {
+    const fetchMock = stubFetch({ status: 401 }, { status: 200, body: [1] });
+    await expect(fetchJsonCached(URL_)).rejects.toThrow("401");
+    await expect(fetchJsonCached(URL_)).resolves.toEqual([1]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("fetchJson", () => {

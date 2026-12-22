@@ -15,6 +15,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Starter recipes went missing when a new Danish household added its own recipe first.** They were only added when the recipe list was opened while still empty. Adding a recipe now adds them too. Households that already lost them are not changed.
 - **A refused request now says so.** When Tjek answers 401 or 403, the error names Tjek as the one refusing, and says that retrying or reinstalling will not help (#59). `deals_this_week` gives the reason for each store that failed, and returns an error instead of an empty list when every store fails.
 
+### Changed
+
+- **Planning a week makes far fewer requests to Tjek.** `score_recipes`, `generate_shopping_list` and `plan_and_shop` sent one search per ingredient word, 243 for the starter recipes, and repeated them on every call. They now read the current offers of the household's stores and match the words locally: one request per 100 offers in each store. Responses are reused for three hours, in memory only. A match can no longer be missed because it fell outside a search's first results.
+
 ## [0.5.3] - 2026-09-25
 
 ### Added
