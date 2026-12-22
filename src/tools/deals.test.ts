@@ -393,8 +393,16 @@ describe("deals_this_week", () => {
     });
     const text = textOf(await callTool(stub, "deals_this_week", {}));
     expect(text).toContain("# Deals this week from 2 preferred stores");
-    expect(text).toContain("## Føtex: failed to fetch offers");
+    expect(text).toContain("## Føtex: failed to fetch offers (upstream down)");
     expect(text).toContain("## Netto (1 offers)");
+  });
+
+  it("returns an error with the reason when every store fails", async () => {
+    vi.mocked(store.getHousehold).mockResolvedValue({ ...twoStores });
+    vi.mocked(api.getStoreOffers).mockRejectedValue(new Error("access refused"));
+    const result = await callTool(stub, "deals_this_week", {});
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe("Failed to fetch deals: access refused");
   });
 
   it("returns a structured error when the household lookup itself fails", async () => {

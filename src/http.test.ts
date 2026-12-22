@@ -109,6 +109,14 @@ describe("fetchJson", () => {
     expect(Date.now() - start).toBe(0); // no backoff sleep
   });
 
+  it.each([401, 403])("explains a refused request (%i) without retrying", async (status) => {
+    const fetchMock = stubFetch({ status, body: { code: 1102, name: "NO_ACCESS" } });
+    await expect(settle(fetchJson(URL_))).rejects.toThrow(
+      new RegExp(`refuses requests from this tool \\(${status}\\)`),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("retries a network failure and rethrows it when every attempt fails", async () => {
     const fetchMock = stubFetch(new TypeError("fetch failed"));
     await expect(settle(fetchJson(URL_))).rejects.toThrow("fetch failed");
