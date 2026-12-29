@@ -222,6 +222,20 @@ Every tool answers in text. Six of them also return the same answer as typed JSO
 | `plan_and_shop` | Score, plan a week, and generate a shopping list in one step |
 | `generate_shopping_list` | Build a shopping list from specific recipes, with deals matched per ingredient |
 
+#### Dietary exclusions
+
+`plan_and_shop` and `score_recipes` take the same words in `excludeProteins`. Capitals and outer spaces don't matter.
+
+- **Checked against ingredient names and the recipe type:** pork, beef, lamb, fish, shellfish, dairy, gluten, beans, nuts, egg.
+- **Everyday words:** milk and lactose mean dairy, nut and peanuts mean nuts, shrimp and prawns mean shellfish, eggs mean egg. Seafood means both fish and shellfish.
+- **Recipe types:** chicken, vegetarian, and any type used by one of your saved recipes. These look at the recipe type only.
+
+Any other word is refused with the list of valid words, and nothing is planned. `allowProteinOnDays` in `score_recipes` ("no pork except Tuesday") follows the same rules.
+
+Restrictions saved with `update_household` apply to every plan when they read "no pork" or "lactose-free". Other text, such as "vegetarian" or "allergic to sesame", is saved too, but the planner can't check it: each plan then carries a warning that names the person and the text.
+
+The check has two limits, so read the recipes yourself when someone has an allergy. It goes by ingredient names and doesn't know what is inside a product, such as wheat in soy sauce. And it skips ingredients that are in your pantry list.
+
 ### Tracking
 | Tool | What it does |
 |------|-------------|
@@ -327,7 +341,7 @@ No bulgogi for a while.
 
 Nordic grocery deals bundle products in creative ways ("Rejer, kold- eller varmroget laks"). TilbudsTrolden tells raw ingredients apart from processed products using language-specific food terminology for Danish, Norwegian, Swedish, and Finnish. Searching for "laks" as a cooking ingredient won't match roget/rokt/rokt laks or palaeg/palegg/palagg, and searching for "jauheliha" in Finland won't match savustettu makkara. Your preferred stores get priority in results.
 
-The scoring engine uses locale-specific indicators for each country: processed meat terms (roget/rokt/rokt/savustettu), raw meat terms (fersk/fersk/farsk/tuore), non-food filters, and dietary exclusion patterns. All four languages have full coverage for pork, beef, lamb, fish, shellfish, dairy, gluten, beans, nuts, and egg exclusions.
+The scoring engine uses locale-specific indicators for each country: processed meat terms (roget/rokt/rokt/savustettu), raw meat terms (fersk/fersk/farsk/tuore), non-food filters, and dietary exclusion patterns. All four languages have ingredient names for pork, beef, lamb, fish, shellfish, dairy, gluten, beans, nuts, and egg (see [Dietary exclusions](#dietary-exclusions)).
 
 The meal planner won't repeat the same protein or cuisine more than twice in a week, and you can restrict slow-cook recipes to specific days.
 

@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { exclusionNotes, planExclusions } from "../exclusions.js";
 import { getLocale } from "../locales.js";
 import * as store from "../store.js";
 import { findOptimalWeek } from "../week-planner.js";
@@ -7,10 +8,11 @@ import {
   generateShoppingListOutput,
   type MealPlanOutput,
   planAndShopOutput,
+  toExclusionOutput,
   toMealPlanOutput,
 } from "./output-schemas.js";
 import { scoreAllRecipes } from "./scoring.js";
-import { defaultStoresNote, errorResult, resolveStoreScope } from "./shared.js";
+import { defaultStoresNote, errorResult, excludeProteinsArg, resolveStoreScope } from "./shared.js";
 import { buildShoppingListResult } from "./shopping-list.js";
 
 interface ShoppingListArgs {
@@ -108,6 +110,8 @@ async function handlePlanAndShop(args: PlanArgs) {
     const pantrySet = new Set(pantry.map((p) => p.toLowerCase()));
     const scope = resolveStoreScope(household, locale);
     const householdSize = people ?? (household.people.length || household.defaultServings);
+    // Before any offers are fetched, so an unknown exclusion is refused at once.
+    const exclusions = planExclusions(args, household, await store.getRecipes());
 
     const { scored, dealMap: cachedDeals } = await scoreAllRecipes({
       preferredStoreNames: scope.names,
@@ -127,21 +131,26 @@ async function handlePlanAndShop(args: PlanArgs) {
       maxPerProtein: args.maxPerProtein,
       maxPerCuisine: args.maxPerCuisine,
       maxSlowDays: args.maxSlowDays,
-      excludeProteins: args.excludeProteins,
+      excludeProteins: exclusions.excludeProteins,
       slowOnlyOnDays: args.slowOnlyOnDays,
       preferCuisines: args.preferCuisines,
       ingredientTags: locale.ingredientTags,
     });
 
+    const notes = exclusionNotes(exclusions);
     if (!bestPlan) {
       return errorResult(
-        "Could not find a valid meal plan with the variety constraints. Try relaxing maxPerProtein, maxPerCuisine, or maxSlowDays.",
+        [
+          "Could not find a valid meal plan with the variety constraints. Try relaxing maxPerProtein, maxPerCuisine, or maxSlowDays.",
+          ...notes,
+        ].join("\n"),
       );
     }
 
     const plan = toMealPlanOutput(bestPlan.recipes);
     const parts = formatMealPlan(plan, days, householdSize, locale.currency);
-    if (scope.usingDefaults) parts.splice(1, 0, `${defaultStoresNote(locale)}\n`);
+    if (scope.usingDefaults) notes.push(defaultStoresNote(locale));
+    parts.splice(1, 0, ...notes.map((note) => `${note}\n`));
 
     // Generate shopping list for the planned recipes
     const allRecipes = await store.getRecipes();
@@ -162,6 +171,7 @@ async function handlePlanAndShop(args: PlanArgs) {
         usingDefaultStores: scope.usingDefaults,
         plan,
         shoppingList: shopping.data,
+        ...toExclusionOutput(exclusions),
       },
     };
   } catch (err) {
@@ -212,10 +222,7 @@ export function registerShoppingTools(server: McpServer): void {
           .default(2)
           .describe("Max same cuisine in plan (default 2)"),
         maxSlowDays: z.number().optional().default(2).describe("Max slow-cook days (default 2)"),
-        excludeProteins: z
-          .array(z.string())
-          .optional()
-          .describe('Dietary exclusions, e.g. ["pork", "dairy"]. Also scans ingredient names.'),
+        excludeProteins: excludeProteinsArg,
         slowOnlyOnDays: z
           .array(z.number())
           .optional()

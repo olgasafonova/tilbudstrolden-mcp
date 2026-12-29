@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 import type { Offer } from "../api.js";
+import type { PlanExclusions } from "../exclusions.js";
 import { calculateBasketCost, type ScoredRecipe } from "../scoring.js";
 
 const offer = z.object({
@@ -144,11 +145,22 @@ export type MealPlanOutput = z.infer<typeof mealPlan>;
 export type ShoppingItemOutput = z.infer<typeof shoppingItem>;
 export type ShoppingListOutput = z.infer<typeof shoppingList>;
 
+/** What the planning tools report about dietary exclusions */
+const exclusionOutput = {
+  exclusions: z
+    .array(z.string())
+    .describe("What the plan leaves out, from the call and the household's saved restrictions"),
+  uncheckedRestrictions: z
+    .array(z.string())
+    .describe("Saved dietary restrictions the plan does NOT take into account; warn the user"),
+};
+
 /** outputSchema for score_recipes */
 export const scoreRecipesOutput = {
   currency: z.string(),
   recipes: z.array(scoredRecipe).describe("Recipes sorted by deal coverage, then cost"),
   plan: mealPlan.nullable().describe("Optimized plan when optimize=true and one was found"),
+  ...exclusionOutput,
 };
 
 /** outputSchema for generate_shopping_list */
@@ -166,7 +178,13 @@ export const planAndShopOutput = {
   usingDefaultStores: z.boolean(),
   plan: mealPlan,
   shoppingList,
+  ...exclusionOutput,
 };
+
+/** The exclusions behind a plan in their reportable shape */
+export function toExclusionOutput({ excludeProteins, unchecked }: PlanExclusions) {
+  return { exclusions: excludeProteins, uncheckedRestrictions: unchecked };
+}
 
 /** The structured plan for a chosen set of recipes, one per day in order */
 export function toMealPlanOutput(recipes: ScoredRecipe[]): MealPlanOutput {

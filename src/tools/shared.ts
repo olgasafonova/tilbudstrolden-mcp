@@ -1,6 +1,16 @@
+import { z } from "zod";
 import type { Offer } from "../api.js";
+import { EXCLUSION_OPTIONS } from "../exclusions.js";
 import { getLocale, type Locale } from "../locales.js";
 import * as store from "../store.js";
+
+/** The excludeProteins argument, shared by every tool that plans a week. */
+export const excludeProteinsArg = z
+  .array(z.string())
+  .optional()
+  .describe(
+    `Dietary exclusions for the meal plan. Checks both recipe type and individual ingredients. E.g. ["pork"] also catches bacon in vegetarian recipes. Options: ${EXCLUSION_OPTIONS}. Any other word is refused. Restrictions saved with update_household are added by themselves.`,
+  );
 
 /** Return a structured MCP error result instead of throwing */
 export function errorResult(message: string) {
