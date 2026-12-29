@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { EXCLUSION_OPTIONS, readSavedRestrictions } from "../exclusions.js";
 import { isValidCountry, SUPPORTED_COUNTRIES } from "../locales.js";
 import * as store from "../store.js";
 import { errorResult } from "./shared.js";
@@ -90,9 +91,28 @@ async function handleUpdateHousehold(args: UpdateHouseholdArgs) {
   }
   const household = await store.updateHousehold(updates);
   return textResult(
-    `Household updated: ${household.country} market, ${household.people.length} people, ${household.stores.length} stores, default ${household.defaultServings} servings.`,
+    `Household updated: ${household.country} market, ${household.people.length} people, ${household.stores.length} stores, default ${household.defaultServings} servings.${uncheckedNote(updates.people ?? [])}`,
   );
 }
+
+/** Says which of the restrictions just saved the meal planner cannot check; empty when none. */
+function uncheckedNote(people: store.Person[]): string {
+  const { unchecked } = readSavedRestrictions(people, []);
+  if (unchecked.length === 0) return "";
+  return `\n\nSaved, but the meal planner cannot check: ${unchecked.join(", ")}. Every plan will carry a warning instead, unless it names the type of a saved recipe. To have something left out, save it as "no <word>" or "<word>-free". Words it knows: ${EXCLUSION_OPTIONS}.`;
+}
+
+const personArg = z.object({
+  name: z.string().describe("Name"),
+  dietaryRestrictions: z
+    .array(z.string())
+    .describe(
+      "What to leave out of every meal plan, as 'no <word>' or '<word>-free', e.g. 'no pork', 'lactose-free'. Same words as excludeProteins in plan_and_shop. Other text is saved, but the planner can only warn about it.",
+    ),
+  defaultSchedule: z
+    .record(z.string(), z.boolean())
+    .describe("Days at home, e.g. {monday: true}. Omitted = true."),
+});
 
 async function handleUpdatePantry({ add, remove }: { add: string[]; remove: string[] }) {
   const pantry = await store.updatePantry(add, remove);
@@ -131,18 +151,7 @@ export function registerHouseholdTools(server: McpServer): void {
           .describe(
             `Country code: ${SUPPORTED_COUNTRIES.join(", ")}. Defaults to DK. Changes which stores and deals are shown.`,
           ),
-        people: z
-          .array(
-            z.object({
-              name: z.string().describe("Name"),
-              dietaryRestrictions: z.array(z.string()).describe("e.g. 'no pork', 'lactose-free'"),
-              defaultSchedule: z
-                .record(z.string(), z.boolean())
-                .describe("Days at home, e.g. {monday: true}. Omitted = true."),
-            }),
-          )
-          .optional()
-          .describe("People in household"),
+        people: z.array(personArg).optional().describe("People in household"),
         stores: z
           .array(
             z.object({

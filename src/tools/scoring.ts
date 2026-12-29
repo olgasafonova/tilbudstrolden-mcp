@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Offer } from "../api.js";
 import { searchDealsBatch } from "../api.js";
+import { exclusionNotes, type PlanExclusions, planExclusions } from "../exclusions.js";
 import { getLocale, type Locale } from "../locales.js";
 import { computeIngredientCost } from "../quantity.js";
 import {
@@ -13,8 +14,13 @@ import {
 } from "../scoring.js";
 import * as store from "../store.js";
 import { findOptimalWeek } from "../week-planner.js";
-import { type MealPlanOutput, scoreRecipesOutput, toMealPlanOutput } from "./output-schemas.js";
-import { errorResult, resolveStoreScope } from "./shared.js";
+import {
+  type MealPlanOutput,
+  scoreRecipesOutput,
+  toExclusionOutput,
+  toMealPlanOutput,
+} from "./output-schemas.js";
+import { errorResult, excludeProteinsArg, resolveStoreScope } from "./shared.js";
 
 /** Everything a recipe needs to be scored against the current deal map */
 interface ScoringContext {
@@ -260,14 +266,15 @@ interface ScoreRecipesArgs {
 function optimizePlan(
   scored: ScoredRecipe[],
   args: ScoreRecipesArgs,
+  exclusions: PlanExclusions,
   locale: Locale,
 ): MealPlanOutput | null {
   const bestPlan = findOptimalWeek(scored, args.days, {
     maxPerProtein: args.maxPerProtein,
     maxPerCuisine: args.maxPerCuisine,
     maxSlowDays: args.maxSlowDays,
-    excludeProteins: args.excludeProteins,
-    allowProteinOnDays: args.allowProteinOnDays,
+    excludeProteins: exclusions.excludeProteins,
+    allowProteinOnDays: exclusions.allowProteinOnDays,
     slowOnlyOnDays: args.slowOnlyOnDays,
     preferCuisines: args.preferCuisines,
     ingredientTags: locale.ingredientTags,
@@ -303,6 +310,8 @@ async function handleScoreRecipes(args: ScoreRecipesArgs) {
     const pantry = await store.getPantry();
     const pantrySet = new Set(pantry.map((p) => p.toLowerCase()));
     const scope = resolveStoreScope(household, locale);
+    // Before any offers are fetched, so an unknown exclusion is refused at once.
+    const exclusions = planExclusions(args, household, await store.getRecipes());
 
     const householdSize = household.people.length || household.defaultServings;
     const { scored } = await scoreAllRecipes({
@@ -319,15 +328,21 @@ async function handleScoreRecipes(args: ScoreRecipesArgs) {
     ];
 
     const wantsPlan = args.optimize && scored.length >= args.days;
-    const plan = wantsPlan ? optimizePlan(scored, args, locale) : null;
+    const plan = wantsPlan ? optimizePlan(scored, args, exclusions, locale) : null;
     if (wantsPlan) {
       parts.push(`\n# Optimized ${args.days}-day plan\n`);
+      parts.push(...exclusionNotes(exclusions).map((note) => `${note}\n`));
       parts.push(...formatOptimizedPlan(plan, args.days, locale.currency));
     }
 
     return {
       content: [{ type: "text" as const, text: parts.join("\n") }],
-      structuredContent: { currency: locale.currency, recipes: scored, plan },
+      structuredContent: {
+        currency: locale.currency,
+        recipes: scored,
+        plan,
+        ...toExclusionOutput(exclusions),
+      },
     };
   } catch (err) {
     return errorResult(`Failed to score recipes: ${err instanceof Error ? err.message : err}`);
@@ -362,17 +377,12 @@ export function registerScoringTools(server: McpServer): void {
           .optional()
           .default(2)
           .describe("Max slow-cook days in plan (default 2)"),
-        excludeProteins: z
-          .array(z.string())
-          .optional()
-          .describe(
-            'Dietary exclusions. Checks both recipe type and individual ingredients. E.g. ["pork"] also catches bacon in vegetarian recipes. Options: pork, beef, lamb, fish, shellfish, dairy, gluten, beans, nuts, egg',
-          ),
+        excludeProteins: excludeProteinsArg,
         allowProteinOnDays: z
           .record(z.string(), z.array(z.number()))
           .optional()
           .describe(
-            'Per-day exceptions for excluded proteins (1-indexed). E.g. {"pork": [2]} = allow pork on day 2 (Tuesday)',
+            'Per-day exceptions for exclusions (1-indexed). E.g. {"pork": [2]} = allow pork on day 2 (Tuesday). Same words as excludeProteins; also lifts a restriction saved in the household on that day',
           ),
         slowOnlyOnDays: z
           .array(z.number())

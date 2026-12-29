@@ -179,6 +179,26 @@ describe("update_household", () => {
     expect(text).toBe("Household updated: SE market, 1 people, 2 stores, default 4 servings.");
   });
 
+  it("saves a restriction the planner cannot check, and says so", async () => {
+    const people = [
+      { name: "Anna", dietaryRestrictions: ["no pork", "Vegetarian"], defaultSchedule: {} },
+    ];
+    const result = await callTool(stub, "update_household", { people });
+    expect(result.isError).toBeFalsy();
+    const updates = vi.mocked(store.updateHousehold).mock.calls[0][0];
+    expect(updates.people?.[0].dietaryRestrictions).toEqual(["no pork", "Vegetarian"]);
+    expect(textOf(result)).toContain('cannot check: Anna: "Vegetarian"');
+    expect(textOf(result)).toContain("pork, beef, lamb, fish, shellfish, dairy, gluten, beans");
+  });
+
+  it("adds no note when the planner understands every restriction", async () => {
+    const people = [
+      { name: "Anna", dietaryRestrictions: ["no pork", "Lactose-free"], defaultSchedule: {} },
+    ];
+    const text = textOf(await callTool(stub, "update_household", { people }));
+    expect(text).toBe("Household updated: DK market, 1 people, 0 stores, default 2 servings.");
+  });
+
   it("rejects a malformed people entry", async () => {
     await expect(
       callTool(stub, "update_household", { people: [{ name: "Olga" }] }),

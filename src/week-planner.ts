@@ -1,7 +1,13 @@
 // Weekly meal plan optimization: variety constraints and the search for the
 // cheapest valid week. Split out of scoring.ts.
 
-import { calculateBasketCost, findExcludedTag, type ScoredRecipe } from "./scoring.js";
+import { resolveExclusions } from "./exclusions.js";
+import {
+  calculateBasketCost,
+  exclusionTagsFor,
+  findExcludedTag,
+  type ScoredRecipe,
+} from "./scoring.js";
 
 // --- Variety constraints ---
 
@@ -9,9 +15,12 @@ export interface VarietyConstraints {
   maxPerProtein: number;
   maxPerCuisine: number;
   maxSlowDays: number;
-  /** Dietary exclusions: ["pork", "dairy", "nuts", ...]. Checks both proteinType and ingredient names. */
+  /**
+   * Dietary exclusions: ["pork", "dairy", "nuts", ...]. Checks both proteinType and ingredient
+   * names. The valid words are in exclusions.ts; any other word is refused.
+   */
   excludeProteins?: string[];
-  /** Per-tag day exceptions (1-indexed): {"pork": [2]} = allow pork on day 2 */
+  /** Per-tag day exceptions (1-indexed): {"pork": [2]} = allow pork on day 2. Same words. */
   allowProteinOnDays?: Record<string, number[]>;
   /** Restrict slow recipes to these days only (1-indexed), e.g. [6, 7] for weekends */
   slowOnlyOnDays?: number[];
@@ -38,15 +47,23 @@ export function cuisinePreferencePenalty(
   return penalty;
 }
 
-/** True if this protein name is excluded and the current day isn't one of its allowed exceptions. */
-function isProteinBlockedOnDay(
-  proteinName: string,
-  day: number,
-  constraints: VarietyConstraints,
-): boolean {
-  if (!constraints.excludeProteins?.includes(proteinName)) return false;
-  const exceptions = constraints.allowProteinOnDays?.[proteinName];
-  return !exceptions?.includes(day);
+/**
+ * Every excluded tag a recipe falls under: by its recipe type, or by an ingredient
+ * (catches bacon in "vegetarian" recipes, etc.). All of them count, not just the
+ * first: a day exception for pork must not let the milk in the same recipe through.
+ */
+function excludedTagsOf(recipe: ScoredRecipe, constraints: VarietyConstraints): string[] {
+  const typeTags = exclusionTagsFor(recipe.proteinType);
+  return (constraints.excludeProteins ?? []).filter(
+    (tag) =>
+      typeTags.includes(tag) ||
+      findExcludedTag(recipe.ingredients, [tag], constraints.ingredientTags) !== null,
+  );
+}
+
+/** The days on which an excluded tag is allowed after all. */
+function exceptionDays(tag: string, constraints: VarietyConstraints): number[] {
+  return constraints.allowProteinOnDays?.[tag] ?? [];
 }
 
 function isProteinExcludedOnDay(
@@ -54,20 +71,9 @@ function isProteinExcludedOnDay(
   day: number,
   constraints: VarietyConstraints,
 ): boolean {
-  if (!constraints.excludeProteins?.length) return false;
-
-  if (isProteinBlockedOnDay(recipe.proteinType, day, constraints)) return true;
-
-  // Ingredient-level exclusion (catches bacon in "vegetarian" recipes, etc.)
-  const matchedTag = findExcludedTag(
-    recipe.ingredients,
-    constraints.excludeProteins,
-    constraints.ingredientTags,
+  return excludedTagsOf(recipe, constraints).some(
+    (tag) => !exceptionDays(tag, constraints).includes(day),
   );
-  if (matchedTag && matchedTag !== recipe.proteinType) {
-    return isProteinBlockedOnDay(matchedTag, day, constraints);
-  }
-  return false;
 }
 
 function isSlowOnAllowedDay(
@@ -132,18 +138,11 @@ function isValidCombo(combo: ScoredRecipe[], constraints: VarietyConstraints): b
   });
 }
 
-/** The dietary tag that excludes a recipe: its protein type first, then its ingredients. */
-function exclusionTagFor(recipe: ScoredRecipe, constraints: VarietyConstraints): string | null {
-  const exclusions = constraints.excludeProteins ?? [];
-  if (exclusions.includes(recipe.proteinType)) return recipe.proteinType;
-  return findExcludedTag(recipe.ingredients, exclusions, constraints.ingredientTags) || null;
-}
-
 /** False for a recipe that is excluded on every day: an excluded tag with no day exception. */
 function canAppearInWeek(recipe: ScoredRecipe, constraints: VarietyConstraints): boolean {
-  const tag = exclusionTagFor(recipe, constraints);
-  if (tag === null) return true;
-  return (constraints.allowProteinOnDays?.[tag]?.length ?? 0) > 0;
+  return excludedTagsOf(recipe, constraints).every(
+    (tag) => exceptionDays(tag, constraints).length > 0,
+  );
 }
 
 /**
@@ -151,12 +150,14 @@ function canAppearInWeek(recipe: ScoredRecipe, constraints: VarietyConstraints):
  * Uses positional assignment to support day-specific constraints
  * (e.g. "no pork except Tuesday", "slow only on weekends").
  * Brute-force permutations for small sets (<=12), greedy for larger.
+ * Throws on an exclusion it does not know, so no caller can plan around one.
  */
 export function findOptimalWeek(
   scored: ScoredRecipe[],
   days: number,
-  constraints: VarietyConstraints,
+  requested: VarietyConstraints,
 ): { recipes: ScoredRecipe[]; basketCost: number } | null {
+  const constraints = { ...requested, ...resolveExclusions(requested, scored) };
   const filtered = scored.filter((r) => canAppearInWeek(r, constraints));
   if (filtered.length === 0 || filtered.length < days) return null;
 

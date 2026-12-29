@@ -486,17 +486,42 @@ function anyIngredientMatchesPattern(ingredients: ScoredIngredient[], patterns: 
   });
 }
 
+/** Everyday words for the tags above, each with every tag it stands for. */
+export const EXCLUSION_SYNONYMS = new Map([
+  ["milk", ["dairy"]],
+  ["lactose", ["dairy"]],
+  ["nut", ["nuts"]],
+  ["peanut", ["nuts"]],
+  ["peanuts", ["nuts"]],
+  ["shrimp", ["shellfish"]],
+  ["shrimps", ["shellfish"]],
+  ["prawns", ["shellfish"]],
+  ["seafood", ["fish", "shellfish"]],
+  ["eggs", ["egg"]],
+]);
+
 /**
- * Check if a recipe contains ingredients matching any of the excluded dietary tags.
- * Returns the first matched tag, or null if no match.
+ * The tags a dietary word stands for; capitals and outer spaces don't matter.
+ * A word that is not a synonym comes back as its own tag, known or not.
+ */
+export function exclusionTagsFor(word: string): string[] {
+  const plain = word.trim().toLowerCase();
+  return EXCLUSION_SYNONYMS.get(plain) ?? [plain];
+}
+
+/**
+ * Check if a recipe contains ingredients matching any of the excluded dietary words.
+ * Returns the first matched tag, or null if no match. A recipe type such as
+ * "chicken" has no ingredient names, so it never matches here; resolveExclusions
+ * in exclusions.ts is what refuses words nobody knows.
  */
 export function findExcludedTag(
   ingredients: ScoredIngredient[],
   exclusions: string[],
   ingredientTags: Record<string, string[]> = INGREDIENT_TAGS,
 ): string | null {
-  const matched = exclusions.find((tag) =>
-    anyIngredientMatchesPattern(ingredients, ingredientTags[tag] ?? []),
-  );
+  const matched = exclusions
+    .flatMap(exclusionTagsFor)
+    .find((tag) => anyIngredientMatchesPattern(ingredients, ingredientTags[tag] ?? []));
   return matched ?? null;
 }
