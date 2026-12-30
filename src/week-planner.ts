@@ -30,6 +30,11 @@ export interface VarietyConstraints {
   ingredientTags?: Record<string, string[]>;
 }
 
+/** The constraints of one plan, with the excluded tags of every recipe looked up once. */
+interface PlanConstraints extends VarietyConstraints {
+  excludedTags: Map<ScoredRecipe, string[]>;
+}
+
 /** Compute a penalty for unmet cuisine preferences. Higher = further from target. */
 export function cuisinePreferencePenalty(
   combo: ScoredRecipe[],
@@ -53,7 +58,7 @@ export function cuisinePreferencePenalty(
  * first: a day exception for pork must not let the milk in the same recipe through.
  * Pantry ingredients count too: milk you already have is still milk.
  */
-function excludedTagsOf(recipe: ScoredRecipe, constraints: VarietyConstraints): string[] {
+function findExcludedTags(recipe: ScoredRecipe, constraints: VarietyConstraints): string[] {
   const typeTags = exclusionTagsFor(recipe.proteinType);
   const inPantry = recipe.pantryIngredients.map((name) => ({ name }));
   const allIngredients = [...recipe.ingredients, ...inPantry];
@@ -64,6 +69,22 @@ function excludedTagsOf(recipe: ScoredRecipe, constraints: VarietyConstraints): 
   );
 }
 
+/**
+ * Add the excluded tags per recipe. The search tries hundreds of thousands of
+ * weeks, so it must not go through the word lists again for each one.
+ */
+function withExcludedTags(
+  scored: ScoredRecipe[],
+  constraints: VarietyConstraints,
+): PlanConstraints {
+  const excludedTags = new Map(scored.map((r) => [r, findExcludedTags(r, constraints)]));
+  return { ...constraints, excludedTags };
+}
+
+function excludedTagsOf(recipe: ScoredRecipe, constraints: PlanConstraints): string[] {
+  return constraints.excludedTags.get(recipe) ?? findExcludedTags(recipe, constraints);
+}
+
 /** The days on which an excluded tag is allowed after all. */
 function exceptionDays(tag: string, constraints: VarietyConstraints): number[] {
   return constraints.allowProteinOnDays?.[tag] ?? [];
@@ -72,7 +93,7 @@ function exceptionDays(tag: string, constraints: VarietyConstraints): number[] {
 function isProteinExcludedOnDay(
   recipe: ScoredRecipe,
   day: number,
-  constraints: VarietyConstraints,
+  constraints: PlanConstraints,
 ): boolean {
   return excludedTagsOf(recipe, constraints).some(
     (tag) => !exceptionDays(tag, constraints).includes(day),
@@ -90,11 +111,7 @@ function isSlowOnAllowedDay(
 }
 
 /** Check if a recipe is allowed on a specific day (1-indexed). */
-function isAllowedOnDay(
-  recipe: ScoredRecipe,
-  day: number,
-  constraints: VarietyConstraints,
-): boolean {
+function isAllowedOnDay(recipe: ScoredRecipe, day: number, constraints: PlanConstraints): boolean {
   if (isProteinExcludedOnDay(recipe, day, constraints)) return false;
   if (!isSlowOnAllowedDay(recipe, day, constraints)) return false;
   return true;
@@ -132,7 +149,7 @@ function exceedsLimits(
   return tally.slowCount > constraints.maxSlowDays;
 }
 
-function isValidCombo(combo: ScoredRecipe[], constraints: VarietyConstraints): boolean {
+function isValidCombo(combo: ScoredRecipe[], constraints: PlanConstraints): boolean {
   const tally = newTally();
   return combo.every((recipe, i) => {
     if (!isAllowedOnDay(recipe, i + 1, constraints)) return false;
@@ -142,7 +159,7 @@ function isValidCombo(combo: ScoredRecipe[], constraints: VarietyConstraints): b
 }
 
 /** False for a recipe that is excluded on every day: an excluded tag with no day exception. */
-function canAppearInWeek(recipe: ScoredRecipe, constraints: VarietyConstraints): boolean {
+function canAppearInWeek(recipe: ScoredRecipe, constraints: PlanConstraints): boolean {
   return excludedTagsOf(recipe, constraints).every(
     (tag) => exceptionDays(tag, constraints).length > 0,
   );
@@ -160,7 +177,8 @@ export function findOptimalWeek(
   days: number,
   requested: VarietyConstraints,
 ): { recipes: ScoredRecipe[]; basketCost: number } | null {
-  const constraints = { ...requested, ...resolveExclusions(requested, scored) };
+  const resolved = { ...requested, ...resolveExclusions(requested, scored) };
+  const constraints = withExcludedTags(scored, resolved);
   const filtered = scored.filter((r) => canAppearInWeek(r, constraints));
   if (filtered.length === 0 || filtered.length < days) return null;
 
@@ -190,7 +208,7 @@ function hasRoomFor(
 function fitsGreedyConstraints(
   recipe: ScoredRecipe,
   day: number,
-  constraints: VarietyConstraints,
+  constraints: PlanConstraints,
   state: GreedyState,
 ): boolean {
   if (state.used.has(recipe.name)) return false;
@@ -202,7 +220,7 @@ function fitsGreedyConstraints(
 function pickGreedyDays(
   byBasketValue: ScoredRecipe[],
   days: number,
-  constraints: VarietyConstraints,
+  constraints: PlanConstraints,
 ): ScoredRecipe[] | null {
   const state: GreedyState = { used: new Set<string>(), tally: newTally() };
   const picked: ScoredRecipe[] = [];
@@ -219,7 +237,7 @@ function pickGreedyDays(
 function findOptimalGreedy(
   scored: ScoredRecipe[],
   days: number,
-  constraints: VarietyConstraints,
+  constraints: PlanConstraints,
 ): { recipes: ScoredRecipe[]; basketCost: number } | null {
   const byBasketValue = [...scored].sort((a, b) => a.estimatedCost - b.estimatedCost);
   const result = pickGreedyDays(byBasketValue, days, constraints);
@@ -242,7 +260,7 @@ interface SwappableSlot {
 interface SwapContext {
   result: ScoredRecipe[];
   allRecipes: ScoredRecipe[];
-  constraints: VarietyConstraints;
+  constraints: PlanConstraints;
   usedNames: Set<string>;
 }
 
@@ -299,7 +317,7 @@ function fillCuisineQuota(ctx: SwapContext, cuisine: string, target: number): vo
 function applyPreferenceSwaps(
   plan: ScoredRecipe[],
   allRecipes: ScoredRecipe[],
-  constraints: VarietyConstraints,
+  constraints: PlanConstraints,
 ): ScoredRecipe[] {
   const prefs = constraints.preferCuisines ?? {};
   const ctx: SwapContext = {
@@ -358,7 +376,7 @@ interface BestCombo {
 /** Pick the cheapest valid combo from a stream, scoring with a soft cuisine-preference penalty. */
 function cheapestValidCombo(
   candidateCombos: Generator<ScoredRecipe[]>,
-  constraints: VarietyConstraints,
+  constraints: PlanConstraints,
 ): BestCombo | null {
   const prefs = constraints.preferCuisines ?? {};
   let best: BestCombo | null = null;
@@ -375,7 +393,7 @@ function cheapestValidCombo(
 function findOptimalBrute(
   scored: ScoredRecipe[],
   days: number,
-  constraints: VarietyConstraints,
+  constraints: PlanConstraints,
 ): { recipes: ScoredRecipe[]; basketCost: number } | null {
   const candidateCombos = hasDayConstraints(constraints)
     ? // Permutations needed: order matters for day-specific constraints.
