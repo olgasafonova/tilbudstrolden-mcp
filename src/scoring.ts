@@ -433,8 +433,9 @@ export function calculateBasketCost(recipes: ScoredRecipe[]): {
  * This is the Danish list; locales.ts has the same tags for the other countries.
  * A tag also lists products that are sold with the allergen in them, such as soy
  * sauce (wheat) and Worcestershire sauce (anchovies). When only some brands have
- * it (gluten in stock cubes, milk in chorizo), the product is listed: a recipe
- * wrongly left out does less harm than one that wrongly passes.
+ * it (milk in chorizo), the product is listed: a recipe wrongly left out does less
+ * harm than one that wrongly passes. Stock cubes are the exception: some contain
+ * wheat, but they are not listed as gluten.
  *
  * A word matches anywhere in the name, so "mel" finds "hvedemel". With a space on
  * both sides it matches the whole word only: " soja " is soy sauce, not "sojabønner".
@@ -539,7 +540,6 @@ export const INGREDIENT_TAGS: Record<string, string[]> = {
     "engelsk sovs",
     "persillesovs",
     "persillesauce",
-    "bouillon",
   ],
   beans: [
     "bønner",

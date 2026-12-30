@@ -361,8 +361,6 @@ const no: Locale = {
       "oyster sauce",
       "worcester",
       "persillesaus",
-      "buljong",
-      "bouillon",
     ],
     beans: [
       "bønner",
@@ -592,8 +590,6 @@ const se: Locale = {
       "oyster sauce",
       "worcester",
       "persiljesås",
-      "buljong",
-      "bouillon",
     ],
     beans: [
       "bönor",
@@ -824,11 +820,6 @@ const fi: Locale = {
       "oyster sauce",
       "worcester",
       "persiljakastike",
-      "liemikuutio",
-      "liemijauhe",
-      "lihaliemi",
-      "kanaliemi",
-      "kasvisliemi",
     ],
     beans: [
       "pavut",
