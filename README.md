@@ -233,7 +233,7 @@ Every tool answers in text. Six of them also return the same answer as typed JSO
 
 Any other word is refused with the list of valid words, and nothing is planned. `allowProteinOnDays` in `score_recipes` ("no pork except Tuesday") follows the same rules.
 
-Restrictions saved with `update_household` apply to every plan when they read "no pork" or "lactose-free". Other text, such as "vegetarian" or "allergic to sesame", is saved too, but the planner can't check it: each plan then carries a warning that names the person and the text.
+Restrictions saved with `update_household` apply to every plan when they read "no pork" or "lactose-free". "No tofu" works too when one of your saved recipes has the type tofu. Other text, such as "vegetarian" or "allergic to sesame", is saved too, but the planner can't check it: `update_household` says so, and each plan then carries a warning that names the person and the text.
 
 Ingredients in your pantry list are checked too. They only stay out of prices and shopping lists.
 

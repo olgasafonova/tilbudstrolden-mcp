@@ -279,6 +279,17 @@ export async function getRecipes(): Promise<Recipe[]> {
   return data.recipes;
 }
 
+/**
+ * The recipes getRecipes would return, without saving the starter recipes.
+ * For use while a household is being set up: the country may still change, and
+ * a Norwegian household must not end up with the Danish starter recipes.
+ */
+export async function peekRecipes(): Promise<Recipe[]> {
+  const data = await load();
+  seedDefaultRecipes(data);
+  return data.recipes;
+}
+
 export async function addRecipe(recipe: Recipe): Promise<void> {
   await modify((s) => {
     // Seed first: once the household's own recipe is in, the list is no longer empty.

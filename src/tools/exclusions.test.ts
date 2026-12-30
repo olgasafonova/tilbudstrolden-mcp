@@ -24,10 +24,13 @@ vi.mock("../store.js", () => ({
   getRecipes: vi.fn(),
   getHousehold: vi.fn(),
   getPantry: vi.fn(),
+  updateHousehold: vi.fn(),
+  peekRecipes: vi.fn(),
 }));
 
 const api = await import("../api.js");
 const store = await import("../store.js");
+const { registerHouseholdTools } = await import("./household.js");
 const { registerScoringTools, scoreAllRecipes } = await import("./scoring.js");
 const { registerShoppingTools } = await import("./shopping.js");
 
@@ -68,8 +71,10 @@ beforeEach(() => {
   saveHousehold();
   vi.mocked(store.getPantry).mockResolvedValue([]);
   vi.mocked(store.getRecipes).mockResolvedValue(library);
+  vi.mocked(store.peekRecipes).mockResolvedValue(library);
   vi.mocked(api.searchDealsBatch).mockResolvedValue(new Map());
   stub = createServerStub();
+  registerHouseholdTools(stub.server);
   registerScoringTools(stub.server);
   registerShoppingTools(stub.server);
 });
@@ -160,11 +165,11 @@ describe("the built-in recipes", () => {
   const limits = { maxPerProtein: 9, maxPerCuisine: 9, maxSlowDays: 9 };
 
   /** How many built-in recipes a dairy exclusion leaves, with this pantry. */
-  async function leftWithoutDairy(...pantry: string[]): Promise<number> {
+  async function leftWithoutDairy(pantrySet: Set<string>): Promise<number> {
     vi.mocked(store.getRecipes).mockResolvedValue(defaultRecipes);
     const { scored } = await scoreAllRecipes({
       preferredStoreNames: new Set(),
-      pantrySet: new Set(pantry),
+      pantrySet,
       householdSize: 2,
     });
     const constraints = { ...limits, excludeProteins: ["dairy"] };
@@ -172,8 +177,8 @@ describe("the built-in recipes", () => {
   }
 
   it("leaves the same recipes with milk and butter in the pantry as without", async () => {
-    expect(await leftWithoutDairy()).toBe(7);
-    expect(await leftWithoutDairy("mælk", "smør")).toBe(7);
+    expect(await leftWithoutDairy(new Set())).toBe(7);
+    expect(await leftWithoutDairy(new Set(["mælk", "smør"]))).toBe(7);
   });
 });
 
@@ -184,6 +189,42 @@ describe("the two tools together", () => {
     );
     expect(plan).toBe(score);
   });
+});
+
+describe("update_household and the planner", () => {
+  /** What each of them says it cannot check, once this person is saved. */
+  async function uncheckedBy(anna: Person) {
+    const people = [anna];
+    saveHousehold(anna);
+    vi.mocked(store.updateHousehold).mockResolvedValue(await store.getHousehold());
+    const saved = textOf(await callTool(stub, "update_household", { people }));
+    const planned = structuredOf(await callTool(stub, "score_recipes", {}));
+    return {
+      household: saved.match(/cannot check: (.*?)\. Every plan/)?.[1] ?? "",
+      planner: (planned.uncheckedRestrictions as string[]).join(", "),
+    };
+  }
+
+  it.each(["no tofu", "Tofu-free", "no chicken", "no pork", "none"])(
+    "both say that %j is checked",
+    async (restriction) => {
+      expect(await uncheckedBy(person("Anna", restriction))).toEqual({
+        household: "",
+        planner: "",
+      });
+    },
+  );
+
+  it.each(["tofu", "vegetarian", "no sesame"])(
+    "both say that %j is not checked",
+    async (restriction) => {
+      const unchecked = `Anna: "${restriction}"`;
+      expect(await uncheckedBy(person("Anna", restriction))).toEqual({
+        household: unchecked,
+        planner: unchecked,
+      });
+    },
+  );
 });
 
 describe("score_recipes only", () => {
