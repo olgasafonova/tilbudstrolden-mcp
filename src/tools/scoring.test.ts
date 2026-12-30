@@ -182,6 +182,7 @@ describe("scoreAllRecipes", () => {
 
     expect(vi.mocked(api.searchDealsBatch).mock.calls[0][0].queries).not.toContain("salt");
     expect(scored[0].ingredients.map((i) => i.name)).toEqual(["Hakket oksekød"]);
+    expect(scored[0].pantryIngredients).toEqual(["Salt"]);
     // 1 of 1 non-pantry ingredient matched.
     expect(scored[0].dealCoverage).toBe(100);
   });

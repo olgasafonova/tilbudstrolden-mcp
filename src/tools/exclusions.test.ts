@@ -12,7 +12,9 @@ import {
   structuredOf,
   textOf,
 } from "../../test/mcp-harness.js";
+import { defaultRecipes } from "../default-recipes.js";
 import type { Household, Person, Recipe } from "../store.js";
+import { findOptimalWeek } from "../week-planner.js";
 
 vi.mock("../api.js", () => ({
   searchDealsBatch: vi.fn(),
@@ -26,7 +28,7 @@ vi.mock("../store.js", () => ({
 
 const api = await import("../api.js");
 const store = await import("../store.js");
-const { registerScoringTools } = await import("./scoring.js");
+const { registerScoringTools, scoreAllRecipes } = await import("./scoring.js");
 const { registerShoppingTools } = await import("./shopping.js");
 
 const TEN_WORDS = "pork, beef, lamb, fish, shellfish, dairy, gluten, beans, nuts, egg";
@@ -115,6 +117,15 @@ describe.each(["plan_and_shop", "score_recipes"])("%s", (tool) => {
     });
   });
 
+  it("checks ingredients that are in the pantry too", async () => {
+    vi.mocked(store.getPantry).mockResolvedValue(["mælk", "Bacon"]);
+    expect(await plannedNames({ excludeProteins: ["dairy", "pork"] })).toEqual([
+      "Plain rice",
+      "Roast hen",
+      "Tofu bowl",
+    ]);
+  });
+
   it("warns about a saved restriction it cannot check, and still applies the rest", async () => {
     saveHousehold(person("Anna", "no pork", "vegetarian", "no sesame"));
     const result = await plan({});
@@ -142,6 +153,27 @@ describe.each(["plan_and_shop", "score_recipes"])("%s", (tool) => {
     expect(text).toContain("Could not find a valid");
     expect(text).toContain("Left out: pork");
     expect(text).toContain('Anna: "vegetarian"');
+  });
+});
+
+describe("the built-in recipes", () => {
+  const limits = { maxPerProtein: 9, maxPerCuisine: 9, maxSlowDays: 9 };
+
+  /** How many built-in recipes a dairy exclusion leaves, with this pantry. */
+  async function leftWithoutDairy(...pantry: string[]): Promise<number> {
+    vi.mocked(store.getRecipes).mockResolvedValue(defaultRecipes);
+    const { scored } = await scoreAllRecipes({
+      preferredStoreNames: new Set(),
+      pantrySet: new Set(pantry),
+      householdSize: 2,
+    });
+    const constraints = { ...limits, excludeProteins: ["dairy"] };
+    return scored.filter((r) => findOptimalWeek([r], 1, constraints) !== null).length;
+  }
+
+  it("leaves the same recipes with milk and butter in the pantry as without", async () => {
+    expect(await leftWithoutDairy()).toBe(7);
+    expect(await leftWithoutDairy("mælk", "smør")).toBe(7);
   });
 });
 

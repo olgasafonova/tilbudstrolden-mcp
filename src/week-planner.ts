@@ -51,13 +51,16 @@ export function cuisinePreferencePenalty(
  * Every excluded tag a recipe falls under: by its recipe type, or by an ingredient
  * (catches bacon in "vegetarian" recipes, etc.). All of them count, not just the
  * first: a day exception for pork must not let the milk in the same recipe through.
+ * Pantry ingredients count too: milk you already have is still milk.
  */
 function excludedTagsOf(recipe: ScoredRecipe, constraints: VarietyConstraints): string[] {
   const typeTags = exclusionTagsFor(recipe.proteinType);
+  const inPantry = recipe.pantryIngredients.map((name) => ({ name }));
+  const allIngredients = [...recipe.ingredients, ...inPantry];
   return (constraints.excludeProteins ?? []).filter(
     (tag) =>
       typeTags.includes(tag) ||
-      findExcludedTag(recipe.ingredients, [tag], constraints.ingredientTags) !== null,
+      findExcludedTag(allIngredients, [tag], constraints.ingredientTags) !== null,
   );
 }
 

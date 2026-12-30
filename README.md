@@ -234,7 +234,9 @@ Any other word is refused with the list of valid words, and nothing is planned. 
 
 Restrictions saved with `update_household` apply to every plan when they read "no pork" or "lactose-free". Other text, such as "vegetarian" or "allergic to sesame", is saved too, but the planner can't check it: each plan then carries a warning that names the person and the text.
 
-The check has two limits, so read the recipes yourself when someone has an allergy. It goes by ingredient names and doesn't know what is inside a product, such as wheat in soy sauce. And it skips ingredients that are in your pantry list.
+Ingredients in your pantry list are checked too. They only stay out of prices and shopping lists.
+
+The check has a limit, so read the recipes yourself when someone has an allergy. It goes by ingredient names and doesn't know what is inside a product, such as wheat in soy sauce.
 
 ### Tracking
 | Tool | What it does |

@@ -32,7 +32,10 @@ export interface ScoredRecipe {
   cuisineType: string;
   estimatedCost: number;
   dealCoverage: number;
+  /** What there is to buy: ingredients in the pantry are not in here. */
   ingredients: ScoredIngredient[];
+  /** Names of the ingredients in the pantry: no price, but still in the food. */
+  pantryIngredients: string[];
 }
 
 // --- Product form indicators ---
@@ -479,7 +482,9 @@ export const INGREDIENT_TAGS: Record<string, string[]> = {
   egg: ["æg"],
 };
 
-function anyIngredientMatchesPattern(ingredients: ScoredIngredient[], patterns: string[]): boolean {
+type NamedIngredient = Pick<ScoredIngredient, "name">;
+
+function anyIngredientMatchesPattern(ingredients: NamedIngredient[], patterns: string[]): boolean {
   return ingredients.some((ing) => {
     const name = ing.name.toLowerCase();
     return patterns.some((p) => name.includes(p));
@@ -516,7 +521,7 @@ export function exclusionTagsFor(word: string): string[] {
  * in exclusions.ts is what refuses words nobody knows.
  */
 export function findExcludedTag(
-  ingredients: ScoredIngredient[],
+  ingredients: NamedIngredient[],
   exclusions: string[],
   ingredientTags: Record<string, string[]> = INGREDIENT_TAGS,
 ): string | null {

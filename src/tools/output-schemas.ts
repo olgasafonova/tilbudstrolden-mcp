@@ -95,6 +95,9 @@ const scoredRecipe = z.object({
   estimatedCost: z.number(),
   dealCoverage: z.number().describe("Percent of non-pantry ingredients with a deal"),
   ingredients: z.array(scoredIngredient),
+  pantryIngredients: z
+    .array(z.string())
+    .describe("Ingredients you already have: not priced, but checked against exclusions"),
 });
 
 const plannedDay = z.object({
