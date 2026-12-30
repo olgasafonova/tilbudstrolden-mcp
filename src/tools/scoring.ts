@@ -78,9 +78,13 @@ function scoreOneRecipe(recipe: store.Recipe, ctx: ScoringContext): ScoredRecipe
   let withDeals = 0;
   let nonPantryCount = 0;
   const ingredients: ScoredIngredient[] = [];
+  const pantryIngredients: string[] = [];
 
   for (const ing of recipe.ingredients) {
-    if (ctx.pantrySet.has(ing.name.toLowerCase())) continue;
+    if (ctx.pantrySet.has(ing.name.toLowerCase())) {
+      pantryIngredients.push(ing.name);
+      continue;
+    }
     nonPantryCount++;
 
     const scoredIng = scoreOneIngredient(ing, recipe.servings, ctx);
@@ -100,6 +104,7 @@ function scoreOneRecipe(recipe: store.Recipe, ctx: ScoringContext): ScoredRecipe
     estimatedCost: Math.round(totalCost * 100) / 100,
     dealCoverage: nonPantryCount > 0 ? Math.round((withDeals / nonPantryCount) * 100) : 100,
     ingredients,
+    pantryIngredients,
   };
 }
 

@@ -17,6 +17,7 @@ function toScored(recipe: Recipe): ScoredRecipe {
     ...recipe,
     estimatedCost: 50,
     dealCoverage: 0,
+    pantryIngredients: [],
     ingredients: recipe.ingredients.map(({ name, quantity, category }) => ({
       name,
       quantity,

@@ -90,16 +90,20 @@ async function handleUpdateHousehold(args: UpdateHouseholdArgs) {
     );
   }
   const household = await store.updateHousehold(updates);
+  const note = uncheckedNote(updates.people ?? [], await store.peekRecipes());
   return textResult(
-    `Household updated: ${household.country} market, ${household.people.length} people, ${household.stores.length} stores, default ${household.defaultServings} servings.${uncheckedNote(updates.people ?? [])}`,
+    `Household updated: ${household.country} market, ${household.people.length} people, ${household.stores.length} stores, default ${household.defaultServings} servings.${note}`,
   );
 }
 
-/** Says which of the restrictions just saved the meal planner cannot check; empty when none. */
-function uncheckedNote(people: store.Person[]): string {
-  const { unchecked } = readSavedRestrictions(people, []);
+/**
+ * Says which of the restrictions just saved the meal planner cannot check; empty when none.
+ * Takes the saved recipes, as the planner does: "no tofu" works once a recipe has that type.
+ */
+function uncheckedNote(people: store.Person[], recipes: store.Recipe[]): string {
+  const { unchecked } = readSavedRestrictions(people, recipes);
   if (unchecked.length === 0) return "";
-  return `\n\nSaved, but the meal planner cannot check: ${unchecked.join(", ")}. Every plan will carry a warning instead, unless it names the type of a saved recipe. To have something left out, save it as "no <word>" or "<word>-free". Words it knows: ${EXCLUSION_OPTIONS}.`;
+  return `\n\nSaved, but the meal planner cannot check: ${unchecked.join(", ")}. Every plan will carry a warning instead. To have something left out, save it as "no <word>" or "<word>-free". Words it knows: ${EXCLUSION_OPTIONS}.`;
 }
 
 const personArg = z.object({

@@ -53,6 +53,7 @@ function makeRecipe(overrides: Partial<ScoredRecipe> = {}): ScoredRecipe {
     estimatedCost: 100,
     dealCoverage: 80,
     ingredients: [],
+    pantryIngredients: [],
     ...overrides,
   };
 }

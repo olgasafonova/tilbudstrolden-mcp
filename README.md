@@ -228,13 +228,16 @@ Every tool answers in text. Six of them also return the same answer as typed JSO
 
 - **Checked against ingredient names and the recipe type:** pork, beef, lamb, fish, shellfish, dairy, gluten, beans, nuts, egg.
 - **Everyday words:** milk and lactose mean dairy, nut and peanuts mean nuts, shrimp and prawns mean shellfish, eggs mean egg. Seafood means both fish and shellfish.
+- **Products with an allergen in them:** soy sauce and ketjap manis count as gluten and beans, oyster sauce as shellfish and gluten, Worcestershire sauce as fish and gluten, pesto as nuts, dairy and egg, curry paste as fish and shellfish, and remoulade as egg. When only some brands have it, the recipe is left out too: gluten in stock cubes, milk in margarine, chorizo and wiener sausages, egg in noodles and lasagne sheets. Pink pepper counts as nuts, because people with a cashew allergy can react to it.
 - **Recipe types:** chicken, vegetarian, and any type used by one of your saved recipes. These look at the recipe type only.
 
 Any other word is refused with the list of valid words, and nothing is planned. `allowProteinOnDays` in `score_recipes` ("no pork except Tuesday") follows the same rules.
 
-Restrictions saved with `update_household` apply to every plan when they read "no pork" or "lactose-free". Other text, such as "vegetarian" or "allergic to sesame", is saved too, but the planner can't check it: each plan then carries a warning that names the person and the text.
+Restrictions saved with `update_household` apply to every plan when they read "no pork" or "lactose-free". "No tofu" works too when one of your saved recipes has the type tofu. Other text, such as "vegetarian" or "allergic to sesame", is saved too, but the planner can't check it: `update_household` says so, and each plan then carries a warning that names the person and the text.
 
-The check has two limits, so read the recipes yourself when someone has an allergy. It goes by ingredient names and doesn't know what is inside a product, such as wheat in soy sauce. And it skips ingredients that are in your pantry list.
+Ingredients in your pantry list are checked too. They only stay out of prices and shopping lists.
+
+The check has a limit, so read the recipes yourself when someone has an allergy. It goes by ingredient names, in the language of your household's country. A product that isn't in the word lists passes, such as mayonnaise when you leave out egg, and so does a Danish ingredient name after you switch to Finland.
 
 ### Tracking
 | Tool | What it does |

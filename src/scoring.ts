@@ -32,7 +32,10 @@ export interface ScoredRecipe {
   cuisineType: string;
   estimatedCost: number;
   dealCoverage: number;
+  /** What there is to buy: ingredients in the pantry are not in here. */
   ingredients: ScoredIngredient[];
+  /** Names of the ingredients in the pantry: no price, but still in the food. */
+  pantryIngredients: string[];
 }
 
 // --- Product form indicators ---
@@ -426,6 +429,15 @@ export function calculateBasketCost(recipes: ScoredRecipe[]): {
  * Maps dietary exclusion keywords to ingredient name patterns.
  * Used to detect excluded ingredients beyond just proteinType.
  * E.g. "pork" catches bacon in a "vegetarian" soup.
+ *
+ * This is the Danish list; locales.ts has the same tags for the other countries.
+ * A tag also lists products that are sold with the allergen in them, such as soy
+ * sauce (wheat) and Worcestershire sauce (anchovies). When only some brands have
+ * it (gluten in stock cubes, milk in chorizo), the product is listed: a recipe
+ * wrongly left out does less harm than one that wrongly passes.
+ *
+ * A word matches anywhere in the name, so "mel" finds "hvedemel". With a space on
+ * both sides it matches the whole word only: " soja " is soy sauce, not "sojabønner".
  */
 export const INGREDIENT_TAGS: Record<string, string[]> = {
   pork: [
@@ -445,10 +457,39 @@ export const INGREDIENT_TAGS: Record<string, string[]> = {
     "svinefars",
     "mørbrad af gris",
   ],
-  beef: ["oksekød", "oksemørbrad", "oksefars", "hakket okse"],
+  beef: ["oksekød", "oksemørbrad", "oksefars", "hakket okse", "oksebouillon", "oksefond"],
   lamb: ["lam", "lammekølle", "lammeculotte"],
-  fish: ["laks", "fisk", "rødspætte", "torsk", "kuller", "tun", "sild"],
-  shellfish: ["rejer", "hummer", "muslinger", "skalrejer"],
+  fish: [
+    "laks",
+    "fisk",
+    "rødspætte",
+    "torsk",
+    "kuller",
+    "tun",
+    "sild",
+    "fish sauce",
+    "worcester",
+    "engelsk sauce",
+    "engelsk sovs",
+    "karrypasta",
+    "currypasta",
+    "currypaste",
+    "curry paste",
+  ],
+  shellfish: [
+    "rejer",
+    "hummer",
+    "muslinger",
+    "skalrejer",
+    "østerssauce",
+    "østerssovs",
+    "østers sauce",
+    "oyster sauce",
+    "karrypasta",
+    "currypasta",
+    "currypaste",
+    "curry paste",
+  ],
   dairy: [
     "mælk",
     "fløde",
@@ -457,9 +498,15 @@ export const INGREDIENT_TAGS: Record<string, string[]> = {
     "ost",
     "parmesan",
     "mozzarella",
-    "creme fraiche",
+    "fraiche",
     "yoghurt",
-    "crème fraîche",
+    "fraîche",
+    "margarin",
+    "pesto",
+    "persillesovs",
+    "persillesauce",
+    "chorizo",
+    "wienerpølse",
   ],
   gluten: [
     "mel",
@@ -470,18 +517,68 @@ export const INGREDIENT_TAGS: Record<string, string[]> = {
     "ægnudler",
     "brød",
     "rugbrød",
-    "lasagneplader",
+    "lasagne",
     "tortilla",
     "rasp",
+    "spagetti",
+    "sojasauce",
+    "sojasovs",
+    "soyasauce",
+    "soyasovs",
+    " soja ",
+    " soya ",
+    "soy sauce",
+    "ketjap",
+    "kecap",
+    "østerssauce",
+    "østerssovs",
+    "østers sauce",
+    "oyster sauce",
+    "worcester",
+    "engelsk sauce",
+    "engelsk sovs",
+    "persillesovs",
+    "persillesauce",
+    "bouillon",
   ],
-  beans: ["bønner", "kidneybønner", "linser", "kikærter"],
-  nuts: ["cashewnødder", "mandler", "peanuts", "nødder", "hasselnødder"],
-  egg: ["æg"],
+  beans: [
+    "bønner",
+    "kidneybønner",
+    "linser",
+    "kikærter",
+    "soja",
+    "soya",
+    "soy sauce",
+    "ketjap",
+    "kecap",
+  ],
+  nuts: [
+    "cashewnødder",
+    "mandler",
+    "peanuts",
+    "nødder",
+    "hasselnødder",
+    "pesto",
+    "rosépeber",
+    "rosepeber",
+    "rosa peber",
+  ],
+  egg: ["æg", "remoulade", " nudler ", "lasagne", "pesto"],
 };
 
-function anyIngredientMatchesPattern(ingredients: ScoredIngredient[], patterns: string[]): boolean {
+type NamedIngredient = Pick<ScoredIngredient, "name">;
+
+/** The name in lower case with a space around every word: "Soja (lys)" is " soja lys ". */
+function spacedName(name: string): string {
+  return ` ${name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()} `;
+}
+
+function anyIngredientMatchesPattern(ingredients: NamedIngredient[], patterns: string[]): boolean {
   return ingredients.some((ing) => {
-    const name = ing.name.toLowerCase();
+    const name = spacedName(ing.name);
     return patterns.some((p) => name.includes(p));
   });
 }
@@ -516,7 +613,7 @@ export function exclusionTagsFor(word: string): string[] {
  * in exclusions.ts is what refuses words nobody knows.
  */
 export function findExcludedTag(
-  ingredients: ScoredIngredient[],
+  ingredients: NamedIngredient[],
   exclusions: string[],
   ingredientTags: Record<string, string[]> = INGREDIENT_TAGS,
 ): string | null {

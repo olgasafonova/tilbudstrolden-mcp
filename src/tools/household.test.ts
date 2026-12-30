@@ -14,6 +14,7 @@ import type { Household } from "../store.js";
 vi.mock("../store.js", () => ({
   getHousehold: vi.fn(),
   updateHousehold: vi.fn(),
+  peekRecipes: vi.fn(),
   getPantry: vi.fn(),
   updatePantry: vi.fn(),
 }));
@@ -35,6 +36,7 @@ let stub: ServerStub;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(store.peekRecipes).mockResolvedValue([]);
   stub = createServerStub();
   registerHouseholdTools(stub.server);
 });

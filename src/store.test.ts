@@ -178,6 +178,13 @@ describe("store operations built on the lock", () => {
     expect(await store.getRecipes()).toEqual([]);
   });
 
+  it("shows the recipes a plan would use without saving the starter recipes", async () => {
+    expect(await store.peekRecipes()).toEqual(defaultRecipes);
+    await expect(readData()).rejects.toThrow("ENOENT");
+    await store.updateHousehold({ country: "NO" });
+    expect(await store.peekRecipes()).toEqual([]);
+  });
+
   it("keeps the starter recipes when a DK household adds its own recipe first", async () => {
     const own = {
       name: "Min egen ret",
