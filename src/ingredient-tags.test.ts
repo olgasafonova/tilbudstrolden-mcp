@@ -68,20 +68,16 @@ const BUILT_IN: Record<string, string[]> = {
   ],
   gluten: [
     "Brødskiver",
-    "Grøntsagsbouillon",
     "Gul karrypasta",
     "Hvedemel",
-    "Hønsebouillon",
     "Kartoffelmel",
     "Ketjap manis",
     "Kokosmel",
-    "Kyllingebouillon",
     "Lasagneplader",
     "Lys sojasauce",
     "Mel",
     "Mørk sojasauce",
     "Nudler",
-    "Oksebouillon",
     "Pasta",
     "Persillesovs",
     "Rasp",
@@ -216,14 +212,14 @@ const PRODUCTS: Array<[tags: string[], names: Names]> = [
   [
     ["gluten"],
     {
-      DK: ["Grøntsagsbouillon", "Hønsebouillon", "Spagetti"],
-      NO: ["Grønnsaksbuljong", "Kyllingbuljong", "Spagetti", "Strøkavring"],
-      SE: ["Grönsaksbuljong", "Kycklingbuljong", "Spagetti"],
-      FI: ["Kasvisliemi", "Kanaliemi", "Kasvisliemikuutio", "Liemijauhe", "Spaghetti"],
+      DK: ["Spagetti"],
+      NO: ["Spagetti", "Strøkavring"],
+      SE: ["Spagetti"],
+      FI: ["Spaghetti"],
     },
   ],
   [
-    ["beef", "gluten"],
+    ["beef"],
     {
       DK: ["Oksebouillon"],
       NO: ["Oksebuljong", "Kjøttbuljong", "Storfebuljong"],
@@ -296,6 +292,19 @@ describe.each(["DK", "NO", "SE", "FI"] as const)("products in %s", (country) => 
 
 it.each(ONE_TAG_ONLY)("in %s, %s falls under %s only", (country, name, tag) => {
   expect(tagsOf(name, country)).toEqual([tag]);
+});
+
+// Some brands of stock cubes contain wheat and others don't. They are not in the
+// gluten lists, so that soups and stews stay in a gluten-free plan. The README says so.
+it.each<[CountryCode, string]>([
+  ["DK", "Grøntsagsbouillon"],
+  ["DK", "Hønsebouillon"],
+  ["NO", "Grønnsaksbuljong"],
+  ["SE", "Kycklingbuljong"],
+  ["FI", "Kasvisliemikuutio"],
+  ["FI", "Kanaliemi"],
+])("in %s, %s does not count as gluten", (country, name) => {
+  expect(tagsOf(name, country)).toEqual([]);
 });
 
 // "ost" (cheese) is inside "ostron" (oyster), so Swedish dairy catches both of these.

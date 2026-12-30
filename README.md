@@ -228,7 +228,7 @@ Every tool answers in text. Six of them also return the same answer as typed JSO
 
 - **Checked against ingredient names and the recipe type:** pork, beef, lamb, fish, shellfish, dairy, gluten, beans, nuts, egg.
 - **Everyday words:** milk and lactose mean dairy, nut and peanuts mean nuts, shrimp and prawns mean shellfish, eggs mean egg. Seafood means both fish and shellfish.
-- **Products with an allergen in them:** soy sauce and ketjap manis count as gluten and beans, oyster sauce as shellfish and gluten, Worcestershire sauce as fish and gluten, pesto as nuts, dairy and egg, curry paste as fish and shellfish, and remoulade as egg. When only some brands have it, the recipe is left out too: gluten in stock cubes, milk in margarine, chorizo and wiener sausages, egg in noodles and lasagne sheets. Pink pepper counts as nuts, because people with a cashew allergy can react to it.
+- **Products with an allergen in them:** soy sauce and ketjap manis count as gluten and beans, oyster sauce as shellfish and gluten, Worcestershire sauce as fish and gluten, pesto as nuts, dairy and egg, curry paste as fish and shellfish, and remoulade as egg. When only some brands have it, the recipe is left out too: milk in margarine, chorizo and wiener sausages, egg in noodles and lasagne sheets. Pink pepper counts as nuts, because people with a cashew allergy can react to it. Stock cubes don't count as gluten, although some brands contain wheat, so read the label.
 - **Recipe types:** chicken, vegetarian, and any type used by one of your saved recipes. These look at the recipe type only.
 
 Any other word is refused with the list of valid words, and nothing is planned. `allowProteinOnDays` in `score_recipes` ("no pork except Tuesday") follows the same rules.
